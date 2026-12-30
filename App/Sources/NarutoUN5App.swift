@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct RakitApp: App {
+struct NarutoUN5App: App {
     @StateObject private var settings = SettingsStore()
     @StateObject private var library = GameLibrary()
     @StateObject private var saves = SaveManager()

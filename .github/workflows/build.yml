@@ -53,7 +53,37 @@ jobs:
       - run: tools/build_ios.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: Rakit-IPA
+          name: NarutoUN5-IPA
           path: build/*.ipa
           if-no-files-found: error
           retention-days: 14
+
+  # One release per MARKETING_VERSION in project.yml, and only after both jobs above pass.
+  # Private copies never publish: their IPA holds code recompiled from the owner's disc.
+  release:
+    name: Rilis
+    needs: [engine, ipa]
+    if: ${{ github.event_name == 'push' && !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: NarutoUN5-IPA
+          path: dist
+      - run: |
+          version="$(sed -n 's/^ *MARKETING_VERSION: "\(.*\)"$/\1/p' project.yml)"
+          [ -n "$version" ]
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "::notice::v$version sudah dirilis. Naikkan MARKETING_VERSION untuk rilis baru."
+            exit 0
+          fi
+          python3 tools/check.py ipa dist/NarutoUN5-launcher.ipa
+          (cd dist && sha256sum NarutoUN5-launcher.ipa > SHA256SUMS.txt)
+          gh release create "v$version" dist/NarutoUN5-launcher.ipa dist/SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --title "NarutoUN5 v$version" --notes-file docs/RELEASE.md --prerelease

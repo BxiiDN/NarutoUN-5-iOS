@@ -67,7 +67,7 @@ private struct Hero: View {
             LinearGradient(colors: [Theme.abyss.opacity(0.95), Theme.abyss.opacity(0.55), .clear], startPoint: .leading, endPoint: .trailing)
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 10) {
-                    Text("Rakit").font(Theme.title(20)).foregroundStyle(Theme.ember)
+                    Text("NarutoUN5").font(Theme.title(20)).foregroundStyle(Theme.ember)
                     Text(identity.hasGame ? identity.serial : "Tanpa game")
                         .font(.caption.weight(.bold)).foregroundStyle(Theme.abyss)
                         .padding(.horizontal, 10).padding(.vertical, 5)

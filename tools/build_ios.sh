@@ -15,7 +15,7 @@ cmake -S Engine -B build/ios-engine -G Ninja -DCMAKE_BUILD_TYPE=Release \
 cmake --build build/ios-engine --target port_engine_bundle
 
 xcodegen generate --quiet
-xcodebuild -project Rakit.xcodeproj -scheme Rakit -configuration Release -destination 'generic/platform=iOS' \
+xcodebuild -project NarutoUN5.xcodeproj -scheme NarutoUN5 -configuration Release -destination 'generic/platform=iOS' \
     -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO -quiet build
 
 suffix=launcher
@@ -23,8 +23,8 @@ suffix=launcher
 staging="$(mktemp -d)"
 trap 'rm -rf "$staging"' EXIT
 mkdir "$staging/Payload"
-cp -R build/DerivedData/Build/Products/Release-iphoneos/Rakit.app "$staging/Payload/"
-ipa="$PWD/build/Rakit-$suffix.ipa"
+cp -R build/DerivedData/Build/Products/Release-iphoneos/NarutoUN5.app "$staging/Payload/"
+ipa="$PWD/build/NarutoUN5-$suffix.ipa"
 rm -f "$ipa"
 (cd "$staging" && zip -qry "$ipa" Payload)
 python3 tools/check.py ipa "$ipa"

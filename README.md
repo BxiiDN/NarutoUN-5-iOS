@@ -1,4 +1,4 @@
-# Rakit
+# NarutoUN5
 
 Launcher iPhone dan iPad untuk menjalankan game PS2 milik Anda sebagai kode ARM64 hasil rekompilasi statis. Target pertama adalah versi PAL *Naruto Shippuden: Ultimate Ninja 5* (serial yang tercatat: SLES-55605).
 
@@ -20,4 +20,4 @@ Repo ini publik. ISO, ELF, modul IRX, save, dan C++ hasil rekompilasi adalah dat
 
 ## Lisensi
 
-GPL-3.0, mengikuti [PS2Recomp](https://github.com/ran-j/PS2Recomp). Rakit tidak berafiliasi dengan pemegang hak game mana pun, Sony, atau Apple. Ikon dan ilustrasinya dibuat khusus untuk proyek ini.
+GPL-3.0, mengikuti [PS2Recomp](https://github.com/ran-j/PS2Recomp). NarutoUN5 tidak berafiliasi dengan pemegang hak game mana pun, Sony, atau Apple. Ikon aplikasi memakai gambar yang diberikan pemilik repo; nama dan karakter *Naruto* tetap milik pemegang haknya. Ilustrasi latar launcher dibuat khusus untuk proyek ini.

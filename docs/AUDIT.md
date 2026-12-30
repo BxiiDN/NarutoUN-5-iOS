@@ -34,6 +34,8 @@ Tidak ada JIT dan tidak ada kode yang dibuat saat aplikasi berjalan. Menghapus i
 | 8 | Dekoder video FFmpeg dimatikan | Cutscene video tampil sebagai frame pengganti | Terbuka |
 | 9 | GS dan VU1 berjalan di CPU; upstream sendiri menyebut performanya sangat buruk | Ukur di perangkat dulu, lalu pertimbangkan backend Metal | Terbuka, risiko terbesar |
 | 10 | Overlay atau program kedua di disc belum didukung alur satu ELF | Periksa isi disc setelah impor pertama | Belum diketahui |
+| 11 | `GameLibrary` dan `SaveManager` memakai `ObservableObject` tanpa `import Combine` | Import ditambahkan | Selesai |
+| 12 | XcodeGen mengisi versi aplikasi dengan `1.0` tetap | Versi diambil dari `project.yml` | Selesai |
 
 ## Fitur di mockup
 
@@ -50,7 +52,7 @@ Tidak ada JIT dan tidak ada kode yang dibuat saat aplikasi berjalan. Menghapus i
 | Impor dan ekspor `.ps2`, cadangan otomatis, pulihkan save | Ada |
 | Cadangan ke iCloud Drive | Lewat folder yang dipilih pengguna |
 
-Karakter dan logo dari mockup tidak disalin. Ilustrasi bawaannya orisinal, dan gambar latar bisa diganti dari Foto di perangkat masing-masing.
+Ikon aplikasi memakai gambar yang diberikan pemilik repo. Ilustrasi latar launcher orisinal, dan gambar latar bisa diganti dari Foto di perangkat masing-masing.
 
 ## Bukti
 
@@ -63,7 +65,9 @@ Karakter dan logo dari mockup tidak disalin. Ilustrasi bawaannya orisinal, dan g
 
 ARM64 melalui qemu: empat kelompok lulus. Pada `session` gambarnya benar, tetapi pengujian laju gagal karena emulasi terlalu lambat (12,5 Hz), sehingga jeda dan restart belum teruji di ARM64.
 
-Kode Swift lolos pemeriksaan sintaks. Bagian non-UI lolos pemeriksaan tipe dengan tiruan framework Apple. Build Xcode, shader Metal, dan instalasi di perangkat **belum** diverifikasi saat dokumen ini ditulis.
+Engine tanpa game juga dikompilasi dan di-link sebagai program macOS arm64 dengan Zig 0.14.1 (header Darwin dan libc++), tanpa error. Ini belum sama dengan SDK iOS.
+
+Seluruh kode Swift lolos pemeriksaan tipe memakai Swift 6.0.3 dengan tiruan SwiftUI, UIKit, dan MetalKit. Tiruan itu ditulis tangan, jadi perbedaan dengan SDK Apple masih mungkin ada. Shader Metal dan instalasi di perangkat **belum** diverifikasi. Rilis di GitHub hanya dibuat kalau build Xcode di CI lulus.
 
 ## Urutan kerja berikutnya
 

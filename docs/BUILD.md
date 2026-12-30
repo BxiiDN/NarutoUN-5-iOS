@@ -4,7 +4,7 @@ Anda butuh dump disc PAL milik sendiri dalam format ISO. File CHD atau CSO harus
 
 ## 1. Coba launcher saja
 
-Buka tab **Actions**, pilih build terakhir di `main`, lalu unduh artefak `Rakit-IPA`. IPA ini tidak berisi game, jadi tombol *Pilih ISO* tidak aktif.
+Unduh `NarutoUN5-launcher.ipa` dari halaman [Releases](https://github.com/BxiiDN/NarutoUN-5-iOS/releases). IPA ini tidak berisi game, jadi tombol *Pilih ISO* tidak aktif.
 
 ## 2. Rakit IPA dengan game
 
@@ -20,7 +20,7 @@ Buka tab **Actions**, pilih build terakhir di `main`, lalu unduh artefak `Rakit-
    git push
    ```
 
-3. Workflow **Build** di repo privat merekompilasi game dan mengunggah `Rakit-pribadi.ipa`. Menit macOS di repo privat memotong kuota GitHub Actions Anda.
+3. Workflow **Build** di repo privat merekompilasi game dan mengunggah `NarutoUN5-pribadi.ipa`. Menit macOS di repo privat memotong kuota GitHub Actions Anda.
 
 ### Di Mac
 
@@ -38,13 +38,13 @@ Tanpa peta, batas fungsi ditebak otomatis. Itu cukup untuk percobaan pertama, te
 
 1. Simpan IPA ke aplikasi File di iPhone atau iPad.
 2. Di SideStore buka **My Apps**, tekan **+**, lalu pilih IPA. SideStore yang menandatanganinya.
-3. Buka Rakit, tekan **Pilih ISO**, dan pilih ISO yang sama dengan yang dipakai saat merakit. Sediakan ruang sebesar ISO ditambah 500 MB. ISO asli boleh dihapus setelah impor selesai.
+3. Buka NarutoUN5, tekan **Pilih ISO**, dan pilih ISO yang sama dengan yang dipakai saat merakit. Sediakan ruang sebesar ISO ditambah 500 MB. ISO asli boleh dihapus setelah impor selesai.
 
 Dengan Apple ID gratis, tanda tangan berlaku 7 hari dan harus disegarkan di SideStore.
 
 ## 4. Kalau game berhenti
 
-`engine.log` dan `engine.previous.log` ada di folder Rakit di aplikasi File. Baris yang paling berguna:
+`engine.log` dan `engine.previous.log` ada di folder NarutoUN5 di aplikasi File. Baris yang paling berguna:
 
 | Log | Artinya |
 | --- | --- |
@@ -53,6 +53,10 @@ Dengan Apple ID gratis, tanda tangan berlaku 7 hari dan harus disegarkan di Side
 | `[Syscall TODO]` | Panggilan sistem yang belum dibuat. |
 
 Perbaikan khusus game ditulis sebagai file `.cpp` di `Engine/overrides/` memakai `PS2_REGISTER_GAME_OVERRIDE`.
+
+## Merilis versi baru
+
+Naikkan `MARKETING_VERSION` dan `CURRENT_PROJECT_VERSION` di `project.yml`, sesuaikan `docs/RELEASE.md`, lalu push ke `main`. Workflow **Build** membuat rilisnya setelah semua pemeriksaan lulus. Repo privat tidak pernah merilis.
 
 ## Menjalankan test
 
