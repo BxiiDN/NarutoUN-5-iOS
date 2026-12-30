@@ -14,9 +14,9 @@ ISO tidak bisa langsung dijalankan dari IPA publik. iOS melarang aplikasi membua
 
 Langkah lengkapnya ada di [docs/BUILD.md](docs/BUILD.md).
 
-## Yang tidak boleh masuk repo ini
+## Data game dan repo publik
 
-Repo ini publik. ISO, ELF, modul IRX, save, dan C++ hasil rekompilasi adalah data game atau turunannya. `.gitignore` menahannya dan CI menolaknya.
+ISO, ELF, modul IRX, save, dan C++ hasil rekompilasi adalah data game atau turunannya. Semuanya tidak boleh ada di repo publik: `.gitignore` menahannya dan CI menolaknya. Hanya folder `private/` yang boleh di-commit, dan hanya selama repo privat.
 
 ## Lisensi
 

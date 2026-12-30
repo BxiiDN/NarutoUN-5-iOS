@@ -16,7 +16,8 @@ cmake --build build/ios-engine --target port_engine_bundle
 
 xcodegen generate --quiet
 xcodebuild -project NarutoUN5.xcodeproj -scheme NarutoUN5 -configuration Release -destination 'generic/platform=iOS' \
-    -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO -quiet build
+    -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO \
+    ${GITHUB_RUN_NUMBER:+CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER"} -quiet build
 
 suffix=launcher
 [[ -f Engine/generated/port_identity.cpp ]] && suffix=pribadi

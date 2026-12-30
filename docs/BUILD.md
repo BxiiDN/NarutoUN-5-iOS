@@ -4,13 +4,13 @@ Anda butuh dump disc PAL milik sendiri dalam format ISO. File CHD atau CSO harus
 
 ## 1. Coba launcher saja
 
-Unduh `NarutoUN5-launcher.ipa` dari halaman [Releases](https://github.com/BxiiDN/NarutoUN-5-iOS/releases). IPA ini tidak berisi game, jadi tombol *Pilih ISO* tidak aktif.
+Unduh `NarutoUN5-launcher.ipa` dari rilis terbaru di halaman [Releases](https://github.com/BxiiDN/NarutoUN-5-iOS/releases). IPA ini tidak berisi game, jadi tombol *Pilih ISO* tidak aktif.
 
 ## 2. Rakit IPA dengan game
 
 ### Lewat repo privat (tanpa Mac)
 
-1. Buat repo GitHub **privat** baru dan salin isi repo ini ke sana. Jangan memakai fork, karena fork dari repo publik juga publik.
+1. Pakai repo ini kalau sudah **privat**. Kalau tidak, buat repo GitHub privat baru dan salin isinya ke sana. Jangan memakai fork, karena fork dari repo publik juga publik.
 2. Di komputer (Windows, Linux, atau macOS) yang punya Python 3 dan Git:
 
    ```bash
@@ -20,7 +20,7 @@ Unduh `NarutoUN5-launcher.ipa` dari halaman [Releases](https://github.com/BxiiDN
    git push
    ```
 
-3. Workflow **Build** di repo privat merekompilasi game dan mengunggah `NarutoUN5-pribadi.ipa`. Menit macOS di repo privat memotong kuota GitHub Actions Anda.
+3. Workflow **Build** di repo privat merekompilasi game dan menerbitkan `NarutoUN5-pribadi.ipa` di halaman Releases repo itu. Menit macOS di repo privat memotong kuota GitHub Actions Anda.
 
 ### Di Mac
 
@@ -54,9 +54,13 @@ Dengan Apple ID gratis, tanda tangan berlaku 7 hari dan harus disegarkan di Side
 
 Perbaikan khusus game ditulis sebagai file `.cpp` di `Engine/overrides/` memakai `PS2_REGISTER_GAME_OVERRIDE`.
 
-## Merilis versi baru
+## Rilis otomatis
 
-Naikkan `MARKETING_VERSION` dan `CURRENT_PROJECT_VERSION` di `project.yml`, sesuaikan `docs/RELEASE.md`, lalu push ke `main`. Workflow **Build** membuat rilisnya setelah semua pemeriksaan lulus. Repo privat tidak pernah merilis.
+Setiap push ke `main` yang lulus semua pemeriksaan menjadi rilis baru bernama `v<versi>-build.<nomor>`. Push yang hanya mengubah file `.md` tidak membangun apa pun. Untuk membangun ulang tanpa push, buka **Actions**, pilih **Build**, lalu **Run workflow**.
+
+- Kalau `private/boot.elf` ada di repo privat, IPA yang dirilis berisi game. Tanpa itu, isinya launcher saja.
+- IPA berisi game hanya dirilis selama repo privat. Jangan pernah menjadikan repo itu publik, karena rilis dan riwayat Git ikut terbuka.
+- Naikkan `MARKETING_VERSION` di `project.yml` kalau ingin nomor versi baru.
 
 ## Menjalankan test
 

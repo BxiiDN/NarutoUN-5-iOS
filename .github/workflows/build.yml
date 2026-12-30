@@ -3,6 +3,7 @@ name: Build
 on:
   push:
     branches: [main]
+    paths-ignore: ['**.md'] # macOS minutes are the expensive part of a private repository's quota
   pull_request:
   workflow_dispatch:
 
@@ -11,7 +12,11 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false # a push waits for the running build instead of throwing it away
+
+defaults:
+  run:
+    shell: bash # adds pipefail
 
 jobs:
   engine:
@@ -50,7 +55,19 @@ jobs:
           else
             echo "::notice::private/boot.elf tidak ada, membangun launcher saja."
           fi
-      - run: tools/build_ios.sh
+      - name: Bangun IPA
+        run: tools/build_ios.sh 2>&1 | tee build.log
+      - name: Ringkas error
+        if: failure()
+        run: |
+          {
+            echo '## Build gagal'
+            echo '```'
+            grep -nE 'error:|Error |FAILED' build.log | head -40 || true
+            echo '--- akhir log'
+            tail -n 40 build.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: NarutoUN5-IPA
@@ -58,32 +75,22 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # One release per MARKETING_VERSION in project.yml, and only after both jobs above pass.
-  # Private copies never publish: their IPA holds code recompiled from the owner's disc.
+  # Every successful build of main becomes a release, in public and private repositories.
+  # tools/release.sh refuses an IPA with game code unless the repository is private.
   release:
     name: Rilis
     needs: [engine, ipa]
-    if: ${{ github.event_name == 'push' && !github.event.repository.private }}
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: NarutoUN5-IPA
           path: dist
-      - run: |
-          version="$(sed -n 's/^ *MARKETING_VERSION: "\(.*\)"$/\1/p' project.yml)"
-          [ -n "$version" ]
-          if gh release view "v$version" >/dev/null 2>&1; then
-            echo "::notice::v$version sudah dirilis. Naikkan MARKETING_VERSION untuk rilis baru."
-            exit 0
-          fi
-          python3 tools/check.py ipa dist/NarutoUN5-launcher.ipa
-          (cd dist && sha256sum NarutoUN5-launcher.ipa > SHA256SUMS.txt)
-          gh release create "v$version" dist/NarutoUN5-launcher.ipa dist/SHA256SUMS.txt \
-            --target "$GITHUB_SHA" --title "NarutoUN5 v$version" --notes-file docs/RELEASE.md --prerelease
+      - run: tools/release.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
