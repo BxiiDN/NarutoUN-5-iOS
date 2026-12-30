@@ -1,0 +1,59 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  engine:
+    name: Uji engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tolak data game
+        if: ${{ !github.event.repository.private }}
+        run: python3 tools/check.py repo
+      - run: sudo apt-get update && sudo apt-get install -y clang lld cmake ninja-build
+      - run: python3 tests/run.py
+
+  ipa:
+    name: IPA tanpa tanda tangan
+    runs-on: macos-15
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install ninja xcodegen
+      # Only in a private copy of this repository: private/boot.elf is the boot program from your
+      # own disc and private/game.toml the optional Ghidra export. See docs/BUILD.md.
+      - name: Rekompilasi game
+        if: ${{ github.event.repository.private }}
+        run: |
+          if [ -f private/boot.elf ]; then
+            name="$(tr -d '\r\n' < private/name.txt)"
+            mkdir -p work/input
+            cp private/boot.elf "work/input/$name"
+            args=(--elf "work/input/$name")
+            if [ -f private/title.txt ]; then args+=(--title "$(tr -d '\r\n' < private/title.txt)"); fi
+            if [ -f private/game.toml ]; then args+=(--toml private/game.toml); fi
+            if [ -f private/game.csv ]; then args+=(--csv private/game.csv); fi
+            python3 tools/recomp.py "${args[@]}"
+          else
+            echo "::notice::private/boot.elf tidak ada, membangun launcher saja."
+          fi
+      - run: tools/build_ios.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rakit-IPA
+          path: build/*.ipa
+          if-no-files-found: error
+          retention-days: 14

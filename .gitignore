@@ -1,0 +1,26 @@
+# Nothing derived from a game may enter this repository.
+/private/
+/Engine/generated/
+/work/
+*.iso
+*.bin
+*.img
+*.mdf
+*.chd
+*.cso
+*.elf
+*.irx
+*.ps2
+*.psu
+*.pss
+[Ss][LlCc][EeUuPp][SsMm]_*
+
+/build/
+/third_party/
+*.xcodeproj/
+*.ipa
+*.a
+*.o
+DerivedData/
+__pycache__/
+.DS_Store
