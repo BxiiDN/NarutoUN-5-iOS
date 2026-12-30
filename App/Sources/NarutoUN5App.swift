@@ -22,7 +22,7 @@ struct NarutoUN5App: App {
                 .environmentObject(session)
                 .environmentObject(input)
                 .preferredColorScheme(.dark)
-                .tint(Theme.coral)
+                .tint(Theme.orange)
         }
     }
 }

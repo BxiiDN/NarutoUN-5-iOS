@@ -1,7 +1,17 @@
 import SwiftUI
 
 enum Smoothing: String, Codable, CaseIterable { case off, fxaa }
-enum Scaling: String, Codable, CaseIterable { case nearest, bilinear, sharp }
+enum Scaling: String, Codable, CaseIterable {
+    case nearest, bilinear, sharp
+
+    var title: String {
+        switch self {
+        case .nearest: return "Piksel asli"
+        case .bilinear: return "Bilinear halus"
+        case .sharp: return "Bilinear tajam"
+        }
+    }
+}
 
 struct ButtonPlacement: Codable, Equatable {
     var x: Double  // centre, 0...1 of the screen

@@ -24,24 +24,24 @@ struct GameView: View {
     private var pauseButton: some View {
         Button { session.pause() } label: {
             Image(systemName: "pause.fill").frame(width: 44, height: 44)
-                .background(Theme.abyss.opacity(0.5), in: Circle())
+                .background(Theme.ink.opacity(0.5), in: Circle())
         }
-        .foregroundStyle(Theme.sand.opacity(0.8))
+        .foregroundStyle(Theme.text.opacity(0.8))
         .accessibilityLabel("Jeda")
     }
 
     private var menu: some View {
         ZStack {
-            Theme.abyss.opacity(0.8).ignoresSafeArea()
+            Theme.ink.opacity(0.8).ignoresSafeArea()
             VStack(spacing: 12) {
-                Text("Dijeda").font(Theme.title(28)).foregroundStyle(Theme.sand)
-                Button("Lanjutkan") { session.resume() }.buttonStyle(PanelButtonStyle(accent: Theme.coral))
-                Button("Kembali ke launcher") { session.minimize() }.buttonStyle(PanelButtonStyle())
-                Button("Tutup game") { confirmExit = true }.buttonStyle(PanelButtonStyle(accent: Theme.foam))
+                Text("Dijeda").font(.system(size: 24, weight: .bold)).foregroundStyle(Theme.text)
+                Button("Lanjutkan") { session.resume() }.buttonStyle(PanelButtonStyle(accent: Theme.orange, height: 44))
+                Button("Kembali ke launcher") { session.minimize() }.buttonStyle(PanelButtonStyle(height: 44))
+                Button("Tutup game") { confirmExit = true }.buttonStyle(PanelButtonStyle(accent: Theme.muted, height: 44))
             }
             .padding(24)
             .frame(maxWidth: 320)
-            .background(Theme.pine, in: SailShape())
+            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10))
         }
         .confirmationDialog("Tutup game? Progres yang belum disimpan di memory card akan hilang.", isPresented: $confirmExit, titleVisibility: .visible) {
             Button("Tutup game", role: .destructive) {

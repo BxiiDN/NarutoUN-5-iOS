@@ -66,15 +66,15 @@ final class TouchPadView: UIView {
             let label = UILabel()
             label.text = control.label
             label.textAlignment = .center
-            label.textColor = UIColor(Theme.sand)
-            label.backgroundColor = UIColor(Theme.abyss).withAlphaComponent(0.55)
-            label.layer.borderColor = UIColor(Theme.foam).cgColor
+            label.textColor = UIColor(Theme.text)
+            label.backgroundColor = UIColor(Theme.ink).withAlphaComponent(0.55)
+            label.layer.borderColor = UIColor(Theme.muted).cgColor
             label.layer.borderWidth = 1.5
             label.clipsToBounds = true
             labels[control.id] = label
             addSubview(label)
         }
-        knob.backgroundColor = UIColor(Theme.coral)
+        knob.backgroundColor = UIColor(Theme.orange)
         knob.isUserInteractionEnabled = false
         addSubview(knob)
     }
@@ -134,7 +134,7 @@ final class TouchPadView: UIView {
             let area = frame(of: control).insetBy(dx: -8, dy: -8)
             let pressed = active.contains { area.contains($0.location(in: self)) }
             if pressed { mask |= control.mask }
-            labels[control.id]?.backgroundColor = UIColor(pressed ? Theme.coral : Theme.abyss).withAlphaComponent(pressed ? 0.9 : 0.55)
+            labels[control.id]?.backgroundColor = UIColor(pressed ? Theme.orange : Theme.ink).withAlphaComponent(pressed ? 0.9 : 0.55)
         }
         input.setTouch(buttons: mask)
 
@@ -160,12 +160,12 @@ struct LayoutEditor: View {
     var body: some View {
         GeometryReader { area in
             ZStack {
-                Theme.abyss
+                Theme.ink
                 ForEach(TouchLayout.controls, id: \.id) { control in
                     let place = settings.value.layout[control.id] ?? TouchLayout.standard[control.id]!
                     Circle()
-                        .fill(selected == control.id ? Theme.coral : Theme.kelp)
-                        .overlay(Text(control.label.isEmpty ? "Stik" : control.label).foregroundStyle(Theme.sand))
+                        .fill(selected == control.id ? Theme.orange : Theme.raised)
+                        .overlay(Text(control.label.isEmpty ? "Stik" : control.label).foregroundStyle(Theme.text))
                         .frame(width: control.size * place.scale, height: control.size * place.scale)
                         .position(x: place.x * area.size.width, y: place.y * area.size.height)
                         .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("editor")).onChanged { drag in
@@ -185,11 +185,11 @@ struct LayoutEditor: View {
                         Button("Kembalikan bawaan") { settings.value.layout = TouchLayout.standard }
                         Button("Selesai") { dismiss() }
                     }
-                    .buttonStyle(PanelButtonStyle())
+                    .buttonStyle(PanelButtonStyle(height: 44))
                 }
                 .padding(16)
                 .frame(width: min(360, area.size.width * 0.5))
-                .background(Theme.pine, in: SailShape())
+                .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10))
                 .position(x: area.size.width / 2, y: area.size.height * 0.36)
             }
             .coordinateSpace(name: "editor")

@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'ui/**'] # ui/** builds and takes screenshots but never releases
     paths-ignore: ['**.md'] # macOS minutes are the expensive part of a private repository's quota
   pull_request:
   workflow_dispatch:
@@ -73,6 +73,24 @@ jobs:
           name: NarutoUN5-IPA
           path: build/*.ipa
           if-no-files-found: error
+          retention-days: 14
+
+  # Proof that the launcher starts and looks right. Skipped in private repositories to save quota.
+  screenshots:
+    name: Tampilan di simulator
+    if: ${{ !github.event.repository.private }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install ninja xcodegen
+      - run: tools/build_ios.sh simulator
+      - run: tools/screenshots.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Tampilan
+          path: build/screenshots
           retention-days: 14
 
   # Every successful build of main becomes a release, in public and private repositories.

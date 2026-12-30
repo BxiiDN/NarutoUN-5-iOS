@@ -25,7 +25,7 @@ def game_data(name, head, size, disc_sector):
         return "image memory card"
     if name.upper().endswith("SYSTEM.CNF"):
         return "SYSTEM.CNF dari disc"
-    if size > LIMIT:
+    if size > LIMIT and not name.endswith("/Assets.car"):  # Xcode's own catalogue, mostly the icon
         return f"file {size // 1048576} MB"
     return None
 
