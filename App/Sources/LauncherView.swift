@@ -25,6 +25,8 @@ struct LauncherView: View {
                 }
                 .padding(.bottom, 20)
             }
+            // tools/screenshots.sh starts the app with this to photograph the lower half.
+            .defaultScrollAnchor(UserDefaults.standard.bool(forKey: "screenshotBottom") ? .bottom : .top)
             .frame(width: full)
             .ignoresSafeArea(edges: .horizontal)
             .environment(\.unit, unit)
@@ -78,7 +80,7 @@ private struct PicturePanel: View {
                     ToggleRow(title: "Text & HUD Clarity", isOn: $settings.value.clarity)
                 }
                 VStack(spacing: 2 * u) {
-                    ToggleRow(title: "Enhance Textures (AI)", isOn: nil)
+                    ToggleRow(title: "AI Textures", isOn: nil)
                     ToggleRow(title: "No Interlacing", isOn: $settings.value.deinterlace)
                     ToggleRow(title: "Rentangkan ke 16:9", isOn: $settings.value.wide)
                 }
@@ -125,9 +127,9 @@ private struct ControlPanel: View {
             Button { editing = true } label: { Label("Atur & Ubah Ukuran Tombol", systemImage: "gearshape.fill") }
                 .buttonStyle(PanelButtonStyle(accent: Theme.orange))
             VStack(spacing: 2 * u) {
-                ToggleRow(title: "Kontrol Sentuh (Overlay)", isOn: $settings.value.touchOverlay)
+                ToggleRow(title: "Kontrol Sentuh", isOn: $settings.value.touchOverlay)
                 ToggleRow(title: "Haptic Feedback", isOn: $settings.value.haptics)
-                ToggleRow(title: "Phone Rumble (Getaran)", isOn: nil)
+                ToggleRow(title: "Phone Rumble", isOn: nil)
                 ToggleRow(title: "Tilt to Steer (Gyro)", isOn: $settings.value.tilt)
             }
             Text(status)
@@ -150,24 +152,24 @@ private struct PadDiagram: View {
     @Environment(\.unit) private var u
 
     var body: some View {
-        HStack(spacing: 14 * u) {
+        HStack(spacing: 8 * u) {
             ZStack {
                 Circle().strokeBorder(Theme.line, lineWidth: 1.5)
-                Image(systemName: "dpad.fill").font(.system(size: 33 * u)).foregroundStyle(Theme.line)
+                Image(systemName: "dpad.fill").font(.system(size: 29 * u)).foregroundStyle(Theme.line)
             }
-            .frame(width: 54 * u, height: 54 * u)
+            .frame(width: 48 * u, height: 48 * u)
             HStack(spacing: 5 * u) {
                 RoundedRectangle(cornerRadius: 2 * u).fill(Theme.line).frame(width: 13 * u, height: 8 * u)
                 Image(systemName: "play.fill").font(.system(size: 9 * u)).foregroundStyle(Theme.line)
             }
             .frame(maxHeight: .infinity, alignment: .bottom)
             ZStack {
-                key("triangle", .green).offset(y: -20 * u)
-                key("square", .pink).offset(x: -20 * u)
-                key("circle", .red).offset(x: 20 * u)
-                key("xmark", .blue).offset(y: 20 * u)
+                key("triangle", .green).offset(y: -18 * u)
+                key("square", .pink).offset(x: -18 * u)
+                key("circle", .red).offset(x: 18 * u)
+                key("xmark", .blue).offset(y: 18 * u)
             }
-            .frame(width: 60 * u, height: 60 * u)
+            .frame(width: 56 * u, height: 56 * u)
         }
         .accessibilityHidden(true)
     }

@@ -20,4 +20,4 @@ ISO, ELF, modul IRX, save, dan C++ hasil rekompilasi adalah data game atau turun
 
 ## Lisensi
 
-GPL-3.0, mengikuti [PS2Recomp](https://github.com/ran-j/PS2Recomp). NarutoUN5 tidak berafiliasi dengan pemegang hak game mana pun, Sony, atau Apple. Ikon aplikasi memakai gambar yang diberikan pemilik repo; nama dan karakter *Naruto* tetap milik pemegang haknya. Ilustrasi latar launcher dibuat khusus untuk proyek ini.
+GPL-3.0, mengikuti [PS2Recomp](https://github.com/ran-j/PS2Recomp). NarutoUN5 tidak berafiliasi dengan pemegang hak game mana pun, Sony, atau Apple. Ikon, gambar banner, dan logo di launcher dipotong dari gambar yang diberikan pemilik repo; nama, logo, dan karakter *Naruto* tetap milik pemegang haknya.

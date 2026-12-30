@@ -116,9 +116,8 @@ struct HeroView: View {
                     .disabled(session.canResume)
                 } else {
                     mainButton("PILIH ISO", detail: identity.hasGame ? "Disc \(identity.serial) milik Anda" : "Game belum ada di IPA ini", symbol: "opticaldisc.fill") {
-                        pickingDisc = true
+                        if identity.hasGame { pickingDisc = true } else { library.explainMissingGame() }
                     }
-                    .disabled(!identity.hasGame)
                 }
                 quickResume
             }
@@ -160,7 +159,7 @@ struct HeroView: View {
             .background(Theme.paper)
             .overlay(alignment: .leading) { roller }
             .overlay(alignment: .trailing) { roller }
-            .opacity(session.canResume ? 1 : 0.6)
+            .opacity(session.canResume ? 1 : 0.85)
         }
         .buttonStyle(.plain)
         .disabled(!session.canResume)

@@ -41,12 +41,16 @@ final class GameLibrary: ObservableObject {
 
     func cancel() { cancellation?.cancel() }
 
+    func explainMissingGame() {
+        notice = Notice(title: "IPA ini belum berisi game",
+                        message: "Kode game harus dirakit dulu di komputer dari ISO Anda. Setelah IPA berisi game terpasang, pilih ISO yang sama di sini. Langkahnya ada di docs/BUILD.md.")
+    }
+
     func importDisc(from url: URL) {
         if case .importing = state { return }
         let identity = BuildIdentity.current
         guard identity.hasGame else {
-            notice = Notice(title: "Build ini belum berisi game",
-                            message: "IPA publik hanya berisi launcher. Jalankan tools/recomp.py dengan ISO Anda, lalu bangun IPA pribadi.")
+            explainMissingGame()
             return
         }
         let flag = CancelFlag()

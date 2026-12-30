@@ -52,7 +52,7 @@ Tidak ada JIT dan tidak ada kode yang dibuat saat aplikasi berjalan. Menghapus i
 | Impor dan ekspor `.ps2`, cadangan otomatis, pulihkan save | Ada |
 | Cadangan ke iCloud Drive | Lewat folder yang dipilih pengguna |
 
-Ikon aplikasi memakai gambar yang diberikan pemilik repo. Ilustrasi latar launcher orisinal, dan gambar latar bisa diganti dari Foto di perangkat masing-masing.
+Ikon, gambar banner, dan logo dipotong dari gambar yang diberikan pemilik repo. Gambar banner bisa diganti dari Foto di perangkat masing-masing. Opsi mockup yang belum didukung mesin tetap tampil, tetapi redup dan tidak bisa dinyalakan.
 
 ## Bukti
 
@@ -67,7 +67,7 @@ ARM64 melalui qemu: empat kelompok lulus. Pada `session` gambarnya benar, tetapi
 
 Engine tanpa game juga dikompilasi dan di-link sebagai program macOS arm64 dengan Zig 0.14.1 (header Darwin dan libc++), tanpa error. Ini belum sama dengan SDK iOS.
 
-Seluruh kode Swift lolos pemeriksaan tipe memakai Swift 6.0.3 dengan tiruan SwiftUI, UIKit, dan MetalKit. Tiruan itu ditulis tangan, jadi perbedaan dengan SDK Apple masih mungkin ada. Shader Metal dan instalasi di perangkat **belum** diverifikasi. Rilis di GitHub hanya dibuat kalau build Xcode di CI lulus.
+Seluruh kode Swift lolos pemeriksaan tipe memakai Swift 6.0.3 dengan tiruan SwiftUI, UIKit, dan MetalKit. Tiruan itu ditulis tangan, jadi perbedaan dengan SDK Apple masih mungkin ada. CI menjalankan launcher di simulator iPhone dan iPad dan menyimpan screenshot-nya. Shader Metal dan pemakaian di perangkat fisik **belum** diverifikasi. Rilis di GitHub hanya dibuat kalau build Xcode di CI lulus.
 
 ## Urutan kerja berikutnya
 

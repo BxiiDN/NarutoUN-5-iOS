@@ -50,7 +50,8 @@ struct Panel<Content: View>: View {
         .padding(.horizontal, 10 * u)
         .frame(height: 27 * u)
         .background(alignment: .trailing) {
-            WavePattern(radius: 11 * u).stroke(titleColor.opacity(0.22), lineWidth: 0.6).frame(width: 80 * u).clipped()
+            WavePattern(radius: 11 * u).stroke(titleColor.opacity(0.22), lineWidth: 0.6).frame(width: 90 * u).clipped()
+                .mask(LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing))
         }
         .background(fill)
         .accessibilityElement(children: .combine)

@@ -24,6 +24,9 @@ for runtime, devices in reversed(json.load(sys.stdin)["devices"].items()):
     kill -0 "$pid" 2>/dev/null || { echo "::error::Aplikasi berhenti setelah dibuka di $wanted"; exit 1; }
     name="$(tr -cs 'A-Za-z0-9' '-' <<< "$wanted" | sed 's/-*$//')"
     xcrun simctl io "$id" screenshot "$out/$name.png"
+    xcrun simctl launch --terminate-running-process "$id" "$bundle" -screenshotBottom YES >/dev/null
+    sleep 6
+    xcrun simctl io "$id" screenshot "$out/$name-bawah.png"
     xcrun simctl shutdown "$id"
 done
 ls "$out"/*.png
