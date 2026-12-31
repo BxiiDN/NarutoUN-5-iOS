@@ -30,6 +30,21 @@ python3 tools/recomp.py --iso /path/ke/disc.iso --title "Judul di launcher"
 tools/build_ios.sh
 ```
 
+### Di Linux atau WSL, tanpa Mac dan tanpa GitHub Actions
+
+Engine ada di `PortEngine.framework` di dalam aplikasi. Engine berisi game bisa dikompilasi di komputer sendiri, lalu disisipkan ke IPA launcher dari halaman Releases. Data game tidak meninggalkan komputer Anda. Cara ini **belum diuji di perangkat**.
+
+1. Pasang clang 18, lld 18, cmake, dan ninja. Unduh [Zig 0.13.0](https://ziglang.org/download/) untuk Linux x86-64 dan buka arsipnya. Zig tidak dijalankan; yang dipakai hanya berkas header Apple di dalamnya.
+2. Jalankan:
+
+   ```bash
+   python3 tools/recomp.py --iso /path/ke/disc.iso --title "Judul di launcher"
+   tools/build_game_linux.sh /path/ke/zig-linux-x86_64-0.13.0
+   python3 tools/add_game.py NarutoUN5-launcher.ipa build/ios-linux/PortEngine.framework NarutoUN5-pribadi.ipa
+   ```
+
+Launcher dan engine harus berasal dari versi repo yang sama.
+
 ### Overlay
 
 Sebagian kode game ini tidak ada di program boot, melainkan di file overlay (`BTL.BIN`, `ADV.BIN`, `ETC.BIN`) yang dimuat bergantian ke alamat yang sama. Dengan `--iso`, `recomp.py` mencari dan merekompilasinya sendiri; `--prepare-private` ikut menyalinnya ke `private/overlays/`. Kalau memakai `--elf`, tambahkan `--overlay FILE` untuk tiap overlay.

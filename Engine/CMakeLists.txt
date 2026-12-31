@@ -60,12 +60,20 @@ set_source_files_properties(src/port_engine.cpp src/port_disc.cpp src/port_card.
     PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 
 if(APPLE)
-    # One archive for Xcode to link.
-    add_custom_target(port_engine_bundle ALL
-        COMMAND xcrun libtool -static -no_warning_for_no_symbols -o "${CMAKE_BINARY_DIR}/libPortEngine.a"
-            $<TARGET_FILE:port_engine> $<TARGET_FILE:ps2_runtime> $<TARGET_FILE:ps2_iop> $<TARGET_FILE:raylib>
-        DEPENDS port_engine ps2_runtime ps2_iop raylib
-        VERBATIM)
+    # The app embeds the engine as a framework, so that tools/build_game_linux.sh can build one with game code
+    # elsewhere and put it into a finished launcher.
+    set(framework "${CMAKE_BINARY_DIR}/PortEngine.framework")
+    add_library(port_engine_framework SHARED src/framework.cpp)
+    set_target_properties(port_engine_framework PROPERTIES OUTPUT_NAME PortEngine PREFIX "" SUFFIX ""
+        LIBRARY_OUTPUT_DIRECTORY "${framework}" BUILD_WITH_INSTALL_NAME_DIR ON INSTALL_NAME_DIR "@rpath/PortEngine.framework")
+    foreach(part port_engine ps2_runtime ps2_iop raylib)
+        # Whole archives: game overrides register themselves and nothing references them by name.
+        target_link_options(port_engine_framework PRIVATE "LINKER:-force_load,$<TARGET_FILE:${part}>")
+        add_dependencies(port_engine_framework ${part})
+        set_property(TARGET port_engine_framework APPEND PROPERTY LINK_DEPENDS "$<TARGET_FILE:${part}>")
+    endforeach()
+    target_link_options(port_engine_framework PRIVATE LINKER:-dead_strip LINKER:-headerpad,0x4000)
+    configure_file(src/framework.plist "${framework}/Info.plist" COPYONLY)
 endif()
 
 if(PORT_BUILD_TESTS)
