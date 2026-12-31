@@ -1,0 +1,1237 @@
+diff --git a/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp b/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp
+index 0659d14..d0e6833 100644
+--- a/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp
++++ b/ps2xRuntime/src/lib/Kernel/EeScheduler.cpp
+@@ -13,6 +13,10 @@
+ 
+ namespace
+ {
++    // VF0 is wired to (0, 0, 0, 1). Every new context needs it, not only the main thread's: compilers build
++    // unit matrices from it, so a zero VF0 flattens everything another thread draws.
++    const __m128 kVf0 = _mm_set_ps(1.0f, 0.0f, 0.0f, 0.0f);
++
+     constexpr int KE_OK = 0;
+     constexpr int KE_ERROR = -1;
+     constexpr int KE_ILLEGAL_PRIORITY = -403;
+@@ -56,6 +60,24 @@ namespace
+     constexpr uint64_t kVBlankDurationCycles = microsecondsToEeCycles(500u);
+     constexpr uint64_t kAlarmTickCycles = microsecondsToEeCycles(kAlarmTickMicroseconds);
+ 
++    // Threads that wait for a vblank by handing the CPU to each other cost the host a full switch every time, so
++    // guest time has to pass at a matching rate or that vblank never comes. A yield costs about what it does on the
++    // console; once a run of yields shows that nothing happens in between, each one skips further ahead.
++    constexpr uint32_t kYieldCycles = 1000u;
++    constexpr uint32_t kIdleYieldCycles = 16384u;
++    constexpr uint32_t kYieldsBeforeIdle = 32u;
++
++    template <typename Advance>
++    void chargeYield(const uint64_t &eeCycle, Advance advance)
++    {
++        static uint64_t s_lastYield = 0u;
++        static uint32_t s_idleYields = 0u;
++        const bool idle = eeCycle >= s_lastYield && eeCycle - s_lastYield < kYieldCycles;
++        s_idleYields = idle ? s_idleYields + 1u : 0u;
++        advance(s_idleYields > kYieldsBeforeIdle ? kIdleYieldCycles : kYieldCycles);
++        s_lastYield = eeCycle;
++    }
++
+     template <typename Map>
+     int allocatePositiveId(int &nextId, const Map &objects)
+     {
+@@ -191,6 +213,7 @@ void EeScheduler::run()
+                 owner->status = EeThreadStatus::Running;
+                 m_currentThreadId = owner->id;
+                 renewTimeSlice();
++                invocation.context.vu0_vf[0] = kVf0;
+                 if (getRegU32(&invocation.context, 29) == 0u)
+                 {
+                     SET_GPR_U32(&invocation.context, 29, invocationStackTop());
+@@ -266,6 +289,7 @@ void EeScheduler::run()
+         {
+             GuestInvocation invocation = std::move(m_pendingInvocations.front());
+             m_pendingInvocations.pop_front();
++            invocation.context.vu0_vf[0] = kVf0;
+             if (getRegU32(&invocation.context, 29) == 0u)
+             {
+                 SET_GPR_U32(&invocation.context, 29, invocationStackTop());
+@@ -446,7 +470,6 @@ void EeScheduler::setupCurrentThread(uint32_t stack, uint32_t stackSize, uint32_
+     target->stack = stack;
+     target->stackSize = stackSize;
+     target->gp = gp;
+-    publishSnapshot();
+ }
+ 
+ int EeScheduler::createThread(const EeThreadCreateParams &params)
+@@ -475,7 +498,6 @@ int EeScheduler::createThread(const EeThreadCreateParams &params)
+     thread.currentPriority = params.priority;
+     thread.status = EeThreadStatus::Dormant;
+     m_threads.emplace(id, std::move(thread));
+-    publishSnapshot();
+     return id;
+ }
+ 
+@@ -501,7 +523,6 @@ int EeScheduler::deleteThread(int id, uint32_t &ownedStack)
+         ownedStack = it->second.stack;
+     }
+     m_threads.erase(it);
+-    publishSnapshot();
+     return KE_OK;
+ }
+ 
+@@ -519,6 +540,7 @@ int EeScheduler::startThread(int id, uint32_t arg, const R5900Context &caller, b
+     }
+ 
+     target->context = R5900Context{};
++    target->context.vu0_vf[0] = kVf0;
+     target->context.pc = target->entry;
+     target->arg = arg;
+     target->suspendCount = 0;
+@@ -533,7 +555,6 @@ int EeScheduler::startThread(int id, uint32_t arg, const R5900Context &caller, b
+     SET_GPR_U32(&target->context, 31, 0u);
+     enqueueReady(*target);
+     requestPreemptionIfHigher(*target, interruptSafe);
+-    publishSnapshot();
+     return KE_OK;
+ }
+ 
+@@ -554,7 +575,6 @@ int EeScheduler::startThread(int id, uint32_t arg, const R5900Context &caller, b
+     {
+         m_runtime.guestFree(ownedStack);
+     }
+-    publishSnapshot();
+     throw EeDispatcherTransfer{};
+ }
+ 
+@@ -582,7 +602,6 @@ int EeScheduler::terminateThread(int id, uint32_t &ownedStack, bool interruptSaf
+     }
+     makeDormant(*target);
+     (void)interruptSafe;
+-    publishSnapshot();
+     return KE_OK;
+ }
+ 
+@@ -628,7 +647,6 @@ int EeScheduler::suspendThread(int id, bool interruptSafe)
+     {
+         m_rescheduleRequested = true;
+     }
+-    publishSnapshot();
+     return KE_OK;
+ }
+ 
+@@ -662,7 +680,6 @@ int EeScheduler::resumeThread(int id, bool interruptSafe)
+         enqueueReady(*target);
+         requestPreemptionIfHigher(*target, interruptSafe);
+     }
+-    publishSnapshot();
+     return KE_OK;
+ }
+ 
+@@ -706,7 +723,6 @@ int EeScheduler::wakeupThread(int id, bool interruptSafe)
+     {
+         ++target->wakeupCount;
+     }
+-    publishSnapshot();
+     return KE_OK;
+ }
+ 
+@@ -724,7 +740,6 @@ int EeScheduler::cancelWakeup(int id)
+     }
+     const int old = static_cast<int>(target->wakeupCount);
+     target->wakeupCount = 0;
+-    publishSnapshot();
+     return old;
+ }
+ 
+@@ -767,7 +782,6 @@ int EeScheduler::changePriority(int id, int priority, bool interruptSafe, int &o
+             }
+         }
+     }
+-    publishSnapshot();
+     return KE_OK;
+ }
+ 
+@@ -787,6 +801,10 @@ int EeScheduler::rotateReadyQueue(int priority, bool interruptSafe)
+     GuestThread *self = currentThread();
+     if (self && self->currentPriority == priority)
+     {
++        if (!interruptSafe)
++        {
++            chargeYield(m_eeCycle, [this](uint32_t cycles) { advanceGuestCycles(cycles); });
++        }
+         enqueueReady(*self);
+         m_currentThreadId = 0;
+         m_rescheduleRequested = true;
+@@ -802,7 +820,6 @@ int EeScheduler::rotateReadyQueue(int priority, bool interruptSafe)
+         }
+     }
+     (void)interruptSafe;
+-    publishSnapshot();
+     return KE_OK;
+ }
+ 
+@@ -824,7 +841,6 @@ int EeScheduler::releaseWait(int id, bool interruptSafe)
+     }
+     removeFromWaitObject(*target);
+     makeReady(*target, KE_RELEASE_WAIT, interruptSafe);
+-    publishSnapshot();
+     return KE_OK;
+ }
+ 
+@@ -844,7 +860,6 @@ void EeScheduler::transferIfRequested(bool interruptSafe)
+     }
+     m_rescheduleRequested = false;
+     m_timeSliceExpired = false;
+-    publishSnapshot();
+     throw EeDispatcherTransfer{};
+ }
+ 
+@@ -868,7 +883,6 @@ int EeScheduler::createSemaphore(int initCount, int maxCount, uint32_t attr, uin
+     semaphore.attr = attr;
+     semaphore.option = option;
+     m_semaphores.emplace(id, std::move(semaphore));
+-    publishSnapshot();
+     return id;
+ }
+ 
+@@ -889,7 +903,6 @@ int EeScheduler::deleteSemaphore(int id, bool interruptSafe)
+             makeReady(*waiter, KE_WAIT_DELETE, interruptSafe);
+         }
+     }
+-    publishSnapshot();
+     return id;
+ }
+ 
+@@ -908,7 +921,6 @@ int EeScheduler::signalSemaphore(int id, bool interruptSafe)
+         GuestThread *waiter = thread(waiterId);
+         assert(waiter != nullptr);
+         makeReady(*waiter, id, interruptSafe);
+-        publishSnapshot();
+         return id;
+     }
+     if (object->count == object->maxCount)
+@@ -916,7 +928,6 @@ int EeScheduler::signalSemaphore(int id, bool interruptSafe)
+         return KE_SEMA_OVF;
+     }
+     ++object->count;
+-    publishSnapshot();
+     return id;
+ }
+ 
+@@ -933,7 +944,6 @@ int EeScheduler::pollSemaphore(int id)
+         return KE_SEMA_ZERO;
+     }
+     --object->count;
+-    publishSnapshot();
+     return id;
+ }
+ 
+@@ -954,7 +964,6 @@ void EeScheduler::waitSemaphore(int id)
+         GuestThread *self = currentThread();
+         assert(self != nullptr);
+         setReturnS32(&self->activeContext(), id);
+-        publishSnapshot();
+         return;
+     }
+     GuestThread *self = currentThread();
+@@ -978,7 +987,6 @@ int EeScheduler::createEventFlag(uint32_t initialBits, uint32_t attr, uint32_t o
+     flag.initBits = initialBits;
+     flag.bits = initialBits;
+     m_eventFlags.emplace(id, std::move(flag));
+-    publishSnapshot();
+     return id;
+ }
+ 
+@@ -999,7 +1007,6 @@ int EeScheduler::deleteEventFlag(int id, bool interruptSafe)
+             makeReady(*waiter, KE_WAIT_DELETE, interruptSafe);
+         }
+     }
+-    publishSnapshot();
+     return KE_OK;
+ }
+ 
+@@ -1013,7 +1020,6 @@ int EeScheduler::setEventFlag(int id, uint32_t bits, bool interruptSafe)
+     }
+     flag->bits |= bits;
+     finishEventWaiters(*flag, interruptSafe);
+-    publishSnapshot();
+     return KE_OK;
+ }
+ 
+@@ -1026,7 +1032,6 @@ int EeScheduler::clearEventFlag(int id, uint32_t mask)
+         return KE_UNKNOWN_EVFID;
+     }
+     flag->bits &= mask;
+-    publishSnapshot();
+     return KE_OK;
+ }
+ 
+@@ -1051,7 +1056,6 @@ int EeScheduler::pollEventFlag(int id, uint32_t bits, uint32_t mode, uint32_t &o
+     {
+         flag->bits &= ~bits;
+     }
+-    publishSnapshot();
+     return KE_OK;
+ }
+ 
+@@ -1079,7 +1083,6 @@ void EeScheduler::waitEventFlag(int id, uint32_t bits, uint32_t mode, uint32_t r
+             flag->bits &= ~bits;
+         }
+         setReturnS32(&self->activeContext(), KE_OK);
+-        publishSnapshot();
+         return;
+     }
+     flag->waiters.push_back(self->id);
+@@ -1141,13 +1144,13 @@ void EeScheduler::queueInvocation(GuestInvocation invocation)
+     assertExecutor();
+     GuestThread *owner = currentThread();
+     assert(owner != nullptr);
++    invocation.context.vu0_vf[0] = kVf0;
+     if (getRegU32(&invocation.context, 29) == 0u)
+     {
+         SET_GPR_U32(&invocation.context, 29, invocationStackTop());
+     }
+     invocation.sequence = ++m_invocationSequence;
+     owner->invocations.push_back(std::move(invocation));
+-    publishSnapshot();
+     throw EeDispatcherTransfer{};
+ }
+ 
+@@ -1166,7 +1169,6 @@ void EeScheduler::queueInvocation(GuestInvocation invocation)
+         it->sequence = ++m_invocationSequence;
+         owner->invocations.push_back(std::move(*it));
+     }
+-    publishSnapshot();
+     throw EeDispatcherTransfer{};
+ }
+ 
+@@ -1200,6 +1202,18 @@ uint32_t EeScheduler::invocationStackTop()
+     {
+         return existing->second;
+     }
++    // Thread ids keep growing, so take over the stack of a thread that is gone or no longer that deep in handlers.
++    for (auto it = m_invocationStackTops.begin(); it != m_invocationStackTops.end(); ++it)
++    {
++        const GuestThread *previous = thread(static_cast<int>(static_cast<uint32_t>(it->first >> 32u)));
++        if (previous == nullptr || previous->invocations.size() <= static_cast<uint32_t>(it->first))
++        {
++            const uint32_t reused = it->second;
++            m_invocationStackTops.erase(it);
++            m_invocationStackTops.emplace(key, reused);
++            return reused;
++        }
++    }
+     constexpr uint32_t kInvocationStackSize = 0x4000u;
+     const uint32_t top = m_runtime.reserveAsyncCallbackStack(kInvocationStackSize, 16u);
+     if (top == 0u)
+@@ -1382,7 +1396,6 @@ void EeScheduler::completeVSync(uint64_t tick)
+                                : static_cast<int>((tick - 1u) & 1u);
+         makeReady(*waiter, result, false);
+     }
+-    publishSnapshot();
+ }
+ 
+ void EeScheduler::completeExternalWait(uint32_t type, uint64_t token, int result)
+@@ -1410,7 +1423,6 @@ void EeScheduler::completeExternalWait(uint32_t type, uint64_t token, int result
+         assert(waiter != nullptr);
+         makeReady(*waiter, result, false);
+     }
+-    publishSnapshot();
+ }
+ 
+ [[noreturn]] void EeScheduler::waitExternal(EeWaitReason reason,
+@@ -1508,6 +1520,12 @@ void EeScheduler::bindMainContextForSyscall(R5900Context &ctx, uint8_t *rdram)
+ 
+ EeKernelSnapshot EeScheduler::snapshot() const
+ {
++    // Copying every thread and semaphore on each kernel call cost more than the game itself while a thread polled.
++    // run() publishes at intervals and whenever it goes idle; the executor's own callers get the current state.
++    if (m_executorThread == std::this_thread::get_id())
++    {
++        const_cast<EeScheduler *>(this)->publishSnapshot();
++    }
+     std::lock_guard lock(m_snapshotMutex);
+     return m_snapshot;
+ }
+@@ -1719,7 +1737,6 @@ void EeScheduler::blockCurrent(EeWaitState wait)
+     self->wait = std::move(wait);
+     self->status = self->suspendCount == 0 ? EeThreadStatus::Waiting : EeThreadStatus::WaitingSuspended;
+     m_currentThreadId = 0;
+-    publishSnapshot();
+     throw EeDispatcherTransfer{};
+ }
+ 
+diff --git a/ps2xRuntime/src/lib/Kernel/Stubs/Font.cpp b/ps2xRuntime/src/lib/Kernel/Stubs/Font.cpp
+index 41e4387..797832f 100644
+--- a/ps2xRuntime/src/lib/Kernel/Stubs/Font.cpp
++++ b/ps2xRuntime/src/lib/Kernel/Stubs/Font.cpp
+@@ -41,7 +41,7 @@ namespace ps2_stubs
+                 constexpr uint32_t kClutQwc = 4u;
+                 constexpr uint32_t kHeaderQwc = 6u;
+                 constexpr uint32_t kTotalQwc = kHeaderQwc + kClutQwc;
+-                uint32_t pktAddr = runtime->guestMalloc(kTotalQwc * 16u, 16u);
++                uint32_t pktAddr = runtime->runtimeMalloc(kTotalQwc * 16u, 16u);
+                 if (pktAddr != 0u)
+                 {
+                     uint8_t *pkt = getMemPtr(rdram, pktAddr);
+@@ -122,7 +122,7 @@ namespace ps2_stubs
+         int qwc = (fontDataSz >= 0) ? (fontDataSz >> 4) : ((fontDataSz + 0xf) >> 4);
+ 
+         uint32_t glyphSrc = fontDataAddr + static_cast<uint32_t>(fontDataSz) + 0x10u;
+-        uint32_t glyphAlloc = runtime->guestMalloc(0x2010u, 0x40u);
++        uint32_t glyphAlloc = runtime->runtimeMalloc(0x2010u, 0x40u);
+         if (uint8_t *p = getMemPtr(rdram, kFontBase + fontOff))
+             *reinterpret_cast<uint32_t *>(p) = glyphAlloc;
+ 
+@@ -140,7 +140,7 @@ namespace ps2_stubs
+         if (isDoubleByte == 0u)
+         {
+             uint32_t kernSrc = glyphSrc + 0x2010u;
+-            uint32_t kernAlloc = runtime->guestMalloc(0xc400u, 0x40u);
++            uint32_t kernAlloc = runtime->runtimeMalloc(0xc400u, 0x40u);
+             if (glyphAlloc != 0u)
+                 *reinterpret_cast<uint32_t *>(getMemPtr(rdram, glyphAlloc + 0x2000u)) = kernAlloc;
+             if (kernAlloc != 0u)
+@@ -180,7 +180,7 @@ namespace ps2_stubs
+             const uint32_t headerQwc = 12u;
+             const uint32_t imageQwc = static_cast<uint32_t>(qwc);
+             const uint32_t totalQwc = headerQwc + imageQwc;
+-            uint32_t pktAddr = runtime->guestMalloc(totalQwc * 16u, 16u);
++            uint32_t pktAddr = runtime->runtimeMalloc(totalQwc * 16u, 16u);
+             if (pktAddr != 0u)
+             {
+                 uint8_t *pkt = getMemPtr(rdram, pktAddr);
+diff --git a/ps2xRuntime/src/lib/Kernel/Stubs/GS.cpp b/ps2xRuntime/src/lib/Kernel/Stubs/GS.cpp
+index 3949178..9c45bdf 100644
+--- a/ps2xRuntime/src/lib/Kernel/Stubs/GS.cpp
++++ b/ps2xRuntime/src/lib/Kernel/Stubs/GS.cpp
+@@ -652,7 +652,7 @@ namespace ps2_stubs
+         const uint32_t imageQwc = (totalImageBytes + 15u) / 16u;
+         const uint32_t totalQwc = headerQwc + imageQwc;
+ 
+-        uint32_t pktAddr = runtime->guestMalloc(totalQwc * 16u, 16u);
++        uint32_t pktAddr = runtime->runtimeMalloc(totalQwc * 16u, 16u);
+         if (pktAddr == 0)
+         {
+             setReturnS32(ctx, -1);
+@@ -747,7 +747,7 @@ namespace ps2_stubs
+                           (static_cast<uint64_t>(0u) << 48);
+         uint64_t trxreg = static_cast<uint64_t>(img.height) << 32 | static_cast<uint64_t>(img.width);
+ 
+-        uint32_t pktAddr = runtime->guestMalloc(80u, 16u);
++        uint32_t pktAddr = runtime->runtimeMalloc(80u, 16u);
+         if (pktAddr == 0)
+         {
+             setReturnS32(ctx, -1);
+@@ -972,57 +972,41 @@ namespace ps2_stubs
+ 
+     void sceGsSetDefDBuff(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+     {
++        // As sceGsSetDefDBuffDc, with one drawing context. ztest, zpsm and clear are arguments 5-7: t0-t2.
+         const uint32_t envAddr = getRegU32(ctx, 4);
+-        uint32_t psm = getRegU32(ctx, 5);
+-        uint32_t w = getRegU32(ctx, 6);
+-        uint32_t h = getRegU32(ctx, 7);
+-        const uint32_t ztest = readStackU32(rdram, ctx, 16);
+-        const uint32_t zpsm = readStackU32(rdram, ctx, 20);
+-        const uint32_t clear = readStackU32(rdram, ctx, 24);
+-        (void)clear;
+-
+-        if (w == 0u)
+-        {
+-            w = 640u;
+-        }
+-        if (h == 0u)
+-        {
+-            h = 448u;
+-        }
++        const uint32_t psm = getRegU32(ctx, 5);
++        const uint32_t w = getRegU32(ctx, 6) != 0u ? getRegU32(ctx, 6) : 640u;
++        const uint32_t h = getRegU32(ctx, 7) != 0u ? getRegU32(ctx, 7) : 448u;
++        const GsTrailingArgs3 trailing = decodeGsTrailingArgs3(rdram, ctx);
++        const uint32_t ztest = trailing.arg0;
++        const uint32_t zpsm = trailing.arg1;
++        const bool clear = trailing.arg2 != 0u;
+ 
+         const uint32_t fbw = std::max<uint32_t>(1u, (w + 63u) / 64u);
+-        const uint64_t pmode = makePmode(1u, 1u, 0u, 0u, 0u, 0x80u);
+-        const uint64_t smode2 =
+-            (static_cast<uint64_t>(g_gparam.interlace & 0x1u) << 0) |
+-            (static_cast<uint64_t>(g_gparam.ffmode & 0x1u) << 1);
+-        const uint64_t dispfb = makeDispFb(0u, fbw, psm, 0u, 0u);
+-        const uint64_t display = makeDisplay(636u, 32u, 0u, 0u, w - 1u, h - 1u);
+-
+         const int32_t drawWidth = static_cast<int32_t>(w);
+         const int32_t drawHeight = static_cast<int32_t>(h);
+-
+-        const uint32_t zbufAddr = static_cast<uint32_t>(
+-            libgraphZbufAddr(psm, static_cast<int32_t>(w), static_cast<int32_t>(h)));
++        const uint32_t zbufAddr = static_cast<uint32_t>(libgraphZbufAddr(psm, drawWidth, drawHeight));
++        const bool fieldInterlace = g_gparam.interlace != 0u && !(g_gparam.interlace == 1u && g_gparam.ffmode == 1u);
++        const uint32_t fbp1 = fieldInterlace ? 0u : (static_cast<uint32_t>(static_cast<int32_t>(zbufAddr) >> 1) & 0x1FFu);
++        const bool dithered = (psm & 2u) != 0u;
+ 
+         GsDBuffMem db{};
+-        db.disp[0].pmode = pmode;
+-        db.disp[0].smode2 = smode2;
+-        db.disp[0].dispfb = dispfb;
+-        db.disp[0].display = display;
+-        db.disp[0].bgcolor = 0u;
++        libgraphDefDispEnv(db.disp[0], psm, drawWidth, drawHeight, 0, 0);
+         db.disp[1] = db.disp[0];
+-
+-        db.giftag0 = {makeGiftagAplusD(14u), 0x0E0E0E0E0E0E0E0EULL};
+-        seedGsDrawEnv1(db.draw0, drawWidth, drawHeight, 0u, fbw, psm, zbufAddr, zpsm, ztest, false);
++        db.disp[1].dispfb |= fbp1;
++        db.giftag0 = {makeGiftagAplusD(clear ? 14u : 8u), 0xEULL};
+         db.giftag1 = db.giftag0;
+-        seedGsDrawEnv1(db.draw1, drawWidth, drawHeight, 0u, fbw, psm, zbufAddr, zpsm, ztest, false);
+-
+-        if (!writeGsDBuff(rdram, envAddr, db))
++        seedGsDrawEnv1(db.draw0, drawWidth, drawHeight, fbp1, fbw, psm, zbufAddr, zpsm, ztest, dithered);
++        seedGsDrawEnv1(db.draw1, drawWidth, drawHeight, 0u, fbw, psm, zbufAddr, zpsm, ztest, dithered);
++        if (clear)
+         {
+-            setReturnS32(ctx, -1);
+-            return;
++            seedGsClearPacket(db.clear0, drawWidth, drawHeight, 0u, ztest, false);
++            seedGsClearPacket(db.clear1, drawWidth, drawHeight, 0u, ztest, false);
++            db.clear0.rgbaq.value |= 0x3F800000ull << 32;
++            db.clear1.rgbaq.value |= 0x3F800000ull << 32;
+         }
+-        setReturnS32(ctx, 0);
++
++        setReturnS32(ctx, writeGsDBuff(rdram, envAddr, db) ? 0 : -1);
+     }
+ 
+     void sceGsSetDefDispEnv(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+diff --git a/ps2xRuntime/src/lib/Kernel/Stubs/MPEG.cpp b/ps2xRuntime/src/lib/Kernel/Stubs/MPEG.cpp
+index 44eaef4..d5e914e 100644
+--- a/ps2xRuntime/src/lib/Kernel/Stubs/MPEG.cpp
++++ b/ps2xRuntime/src/lib/Kernel/Stubs/MPEG.cpp
+@@ -14,6 +14,8 @@ extern "C"
+ #include <libavutil/log.h>
+ #include <libswscale/swscale.h>
+ }
++#else
++#include "port_mpeg2.h"
+ #endif
+ 
+ #include <deque>
+@@ -444,27 +446,35 @@ namespace ps2_stubs
+             bool m_drained = false;
+         };
+ #else
+-        // TODO
++        // Same interface on the port's own MPEG-2 decoder, for builds without FFmpeg.
+         class MpegFfmpegDecoder
+         {
+         public:
+-            bool feed(const uint8_t *, size_t, std::deque<MpegDecodedFrame> &, int64_t = -1, int64_t = -1)
++            bool feed(const uint8_t *data, size_t size, std::deque<MpegDecodedFrame> &frames, int64_t pts90k = -1, int64_t = -1)
+             {
+-                static bool s_warnedNoFfmpeg = false;
+-                if (!s_warnedNoFfmpeg)
++                if (data && size != 0)
+                 {
+-                    std::cerr << "[MPEG] runtime built without FFmpeg; MPEG video decode is disabled." << std::endl;
+-                    s_warnedNoFfmpeg = true;
++                    m_decoder.feed(data, size, pts90k, into(frames));
+                 }
+-                return false;
++                return true;
+             }
+ 
+-            bool flush(std::deque<MpegDecodedFrame> &)
++            bool flush(std::deque<MpegDecodedFrame> &frames)
+             {
++                m_decoder.flush(into(frames));
+                 return true;
+             }
+ 
+-            void reset() {}
++        private:
++            static port_mpeg2::Sink into(std::deque<MpegDecodedFrame> &frames)
++            {
++                return [&frames](port_mpeg2::Picture &&picture)
++                {
++                    frames.push_back({picture.width, picture.height, picture.repeatFields, picture.pts90k, std::move(picture.rgba)});
++                };
++            }
++
++            port_mpeg2::Decoder m_decoder;
+         };
+ #endif
+ 
+@@ -484,15 +494,35 @@ namespace ps2_stubs
+         constexpr size_t kMpegTimingScanLimit = 4096u;
+         constexpr size_t kMaxDecodedPicturesAhead = 8u;
+ 
++        struct MpegStreamCallbackEvent
++        {
++            uint32_t mpegAddr = 0u;
++            uint32_t streamType = 0u;
++            uint32_t dataAddr = 0u;
++            uint32_t len = 0u;
++            uint64_t pts = 0xFFFFFFFFFFFFFFFFull;
++            uint64_t dts = 0xFFFFFFFFFFFFFFFFull;
++            std::vector<MpegRegisteredCallback> callbacks;
++        };
++
++        struct MpegPendingCallback
++        {
++            MpegStreamCallbackEvent event;
++            MpegRegisteredCallback callback;
++            std::vector<uint8_t> payload; // Set once refused: the caller reuses the ring the packet came from.
++        };
++
+         struct MpegPlaybackState
+         {
++            std::deque<MpegPendingCallback> refusedCallbacks;
+             uint32_t picturesServed = 0u;
+             uint32_t width = 320u;
+             uint32_t height = 240u;
+             uint32_t decodeMode = 0u;
+             uint32_t imageBufferAddr = 0u;
+             bool sawInput = false;
+-            bool sawSequenceEnd = false;
++            bool sawSequenceEnd = false; // The last sequence_end_code has no new sequence behind it.
++            uint32_t lastVideoBytes = 0xFFFFFFFFu;
+             bool streamEnded = false;
+             bool decoderFailed = false;
+             uint64_t cdStreamGeneration = 0u;
+@@ -501,6 +531,7 @@ namespace ps2_stubs
+             std::vector<uint8_t> pssBuffer;
+             std::vector<uint32_t> pssGuestAddrs;
+             std::deque<MpegDecodedFrame> decodedFrames;
++            MpegDecodedFrame lastFrame; // Shown again when a film ends while its player waits for one more picture.
+             std::unique_ptr<MpegFfmpegDecoder> decoder;
+             uint8_t frameRateCode = 0u;
+             uint8_t frameRateExtensionN = 0u;
+@@ -514,17 +545,6 @@ namespace ps2_stubs
+             uint64_t ptsPresentationBaseTickQ32 = 0u;
+         };
+ 
+-        struct MpegStreamCallbackEvent
+-        {
+-            uint32_t mpegAddr = 0u;
+-            uint32_t streamType = 0u;
+-            uint32_t dataAddr = 0u;
+-            uint32_t len = 0u;
+-            uint64_t pts = 0xFFFFFFFFFFFFFFFFull;
+-            uint64_t dts = 0xFFFFFFFFFFFFFFFFull;
+-            std::vector<MpegRegisteredCallback> callbacks;
+-        };
+-
+         struct MpegStubState
+         {
+             bool initialized = false;
+@@ -542,6 +562,7 @@ namespace ps2_stubs
+             uint32_t isEndTraceCount = 0u;
+             std::unordered_map<uint32_t, std::vector<MpegRegisteredCallback>> callbacksByMpeg;
+             std::unordered_map<uint32_t, MpegPlaybackState> playbackByMpeg;
++            std::unordered_map<uint32_t, uint32_t> workBlockByMpeg; // Outlives sceMpegInit: games create the same object per film.
+         };
+ 
+         std::mutex g_mpeg_stub_mutex;
+@@ -551,9 +572,13 @@ namespace ps2_stubs
+         // TODO this resolution should follow runtime resolution
+         constexpr uint32_t kStubMovieWidth = 320u;
+         constexpr uint32_t kStubMovieHeight = 240u;
++        // sceMpegStrType, in the order of libmpeg's own id table.
+         constexpr uint32_t kMpegStrM2V = 0u;
+-        constexpr uint32_t kMpegStrPCM = 1u;
+-        constexpr uint32_t kMpegStrADPCM = 2u;
++        constexpr uint32_t kMpegStrIPU = 1u;
++        constexpr uint32_t kMpegStrPCM = 2u;
++        constexpr uint32_t kMpegStrADPCM = 3u;
++        constexpr uint32_t kMpegStrDATA = 4u;
++        constexpr uint32_t kMpegStrMpegAudio = 5u;
+         constexpr uint8_t kMpegPackHeader = 0xBAu;
+         constexpr uint8_t kMpegSystemHeader = 0xBBu;
+         constexpr uint8_t kMpegProgramEnd = 0xB9u;
+@@ -869,24 +894,20 @@ namespace ps2_stubs
+             return kStartCodeNotFound;
+         }
+ 
+-        bool containsMpegSequenceEnd(const uint8_t *data, size_t size)
++        void trackMpegSequenceEnd(MpegPlaybackState &playback, const uint8_t *data, size_t size)
+         {
+-            if (!data || size < 4)
+-            {
+-                return false;
+-            }
+-
+-            for (size_t i = 0; i + 3u < size; ++i)
++            for (size_t i = 0; i < size; ++i)
+             {
+-                if (data[i] == 0x00u &&
+-                    data[i + 1u] == 0x00u &&
+-                    data[i + 2u] == 0x01u &&
+-                    data[i + 3u] == kMpegSequenceEnd)
++                playback.lastVideoBytes = (playback.lastVideoBytes << 8u) | data[i];
++                if (playback.lastVideoBytes == (0x00000100u | kMpegSequenceEnd))
+                 {
+-                    return true;
++                    playback.sawSequenceEnd = true;
++                }
++                else if (playback.lastVideoBytes == 0x000001B3u)
++                {
++                    playback.sawSequenceEnd = false;
+                 }
+             }
+-            return false;
+         }
+ 
+         size_t findMpegSequenceHeader(const uint8_t *data, size_t size)
+@@ -1006,10 +1027,14 @@ namespace ps2_stubs
+ 
+         void flushDecoderIfEnded(MpegPlaybackState &playback)
+         {
+-            if (playback.streamEnded && playback.decoder)
++            if ((playback.streamEnded || playback.sawSequenceEnd) && playback.decoder)
+             {
+                 playback.decoder->flush(playback.decodedFrames);
+             }
++            if (playback.sawSequenceEnd)
++            {
++                playback.decoder.reset(); // A flushed decoder takes no more input; another sequence gets a new one.
++            }
+         }
+ 
+         void feedElementaryStream(MpegPlaybackState &playback, const uint8_t *data, size_t size, int64_t pts90k = -1, int64_t dts90k = -1)
+@@ -1086,11 +1111,7 @@ namespace ps2_stubs
+                 playback.decodedFrames.clear();
+             }
+ 
+-            if (containsMpegSequenceEnd(data, size))
+-            {
+-                playback.sawSequenceEnd = true;
+-                playback.cdStreamGeneration = g_mpeg_stub_state.cdStreamGeneration;
+-            }
++            trackMpegSequenceEnd(playback, data, size);
+ 
+             if (!playback.decoder)
+             {
+@@ -1131,7 +1152,7 @@ namespace ps2_stubs
+             }
+         }
+ 
+-        std::vector<MpegRegisteredCallback> matchingStreamCallbacks(uint32_t mpegAddr, uint32_t streamType)
++        std::vector<MpegRegisteredCallback> matchingStreamCallbacks(uint32_t mpegAddr, uint32_t streamType, uint32_t channel)
+         {
+             std::vector<MpegRegisteredCallback> out;
+             auto it = g_mpeg_stub_state.callbacksByMpeg.find(mpegAddr);
+@@ -1142,7 +1163,7 @@ namespace ps2_stubs
+ 
+             for (const MpegRegisteredCallback &callback : it->second)
+             {
+-                if (callback.stream && callback.type == streamType)
++                if (callback.stream && callback.type == streamType && callback.streamId == channel)
+                 {
+                     out.push_back(callback);
+                 }
+@@ -1152,6 +1173,7 @@ namespace ps2_stubs
+ 
+         void queueStreamCallbackEvent(uint32_t mpegAddr,
+                                       uint32_t streamType,
++                                      uint32_t channel,
+                                       uint32_t dataAddr,
+                                       uint32_t len,
+                                       std::vector<MpegStreamCallbackEvent> &callbackEvents,
+@@ -1165,7 +1187,7 @@ namespace ps2_stubs
+             event.len = len;
+             event.pts = pts90k >= 0 ? static_cast<uint64_t>(pts90k) : 0xFFFFFFFFFFFFFFFFull;
+             event.dts = dts90k >= 0 ? static_cast<uint64_t>(dts90k) : 0xFFFFFFFFFFFFFFFFull;
+-            event.callbacks = matchingStreamCallbacks(mpegAddr, streamType);
++            event.callbacks = matchingStreamCallbacks(mpegAddr, streamType, channel);
+             if (!event.callbacks.empty())
+             {
+                 callbackEvents.push_back(std::move(event));
+@@ -1325,6 +1347,7 @@ namespace ps2_stubs
+                             queueStreamCallbackEvent(
+                                 mpegAddr,
+                                 kMpegStrM2V,
++                                streamId - 0xE0u,
+                                 playback.pssGuestAddrs[payloadStart],
+                                 static_cast<uint32_t>(packetEnd - payloadStart),
+                                 callbackEvents,
+@@ -1345,17 +1368,25 @@ namespace ps2_stubs
+                     const size_t payloadStart = pes.payloadOffset;
+                     if (payloadStart < packetEnd && payloadStart < playback.pssGuestAddrs.size())
+                     {
++                        uint32_t type = kMpegStrMpegAudio;
++                        uint32_t channel = streamId & 0x1Fu;
++                        if (streamId == kMpegPrivateStream1)
++                        {
++                            // The payload opens with FF, the kind, 0 and the channel; the game skips those itself.
++                            const uint8_t *sub = buffer.data() + payloadStart;
++                            const bool sony = packetEnd - payloadStart >= 4u && sub[0] == 0xFFu && sub[2] == 0u;
++                            const uint8_t kind = sony ? sub[1] : 0xA0u; // No such header: assume plain PCM.
++                            type = kind == 0xC0u   ? kMpegStrIPU
++                                   : kind == 0xA0u ? kMpegStrPCM
++                                   : kind == 0xA1u ? kMpegStrADPCM
++                                   : kind == 0x90u ? kMpegStrDATA
++                                                   : UINT32_MAX;
++                            channel = sony ? sub[3] : 0u;
++                        }
+                         queueStreamCallbackEvent(
+                             mpegAddr,
+-                            kMpegStrPCM,
+-                            playback.pssGuestAddrs[payloadStart],
+-                            static_cast<uint32_t>(packetEnd - payloadStart),
+-                            callbackEvents,
+-                            pes.pts90k,
+-                            pes.dts90k);
+-                        queueStreamCallbackEvent(
+-                            mpegAddr,
+-                            kMpegStrADPCM,
++                            type,
++                            channel,
+                             playback.pssGuestAddrs[payloadStart],
+                             static_cast<uint32_t>(packetEnd - payloadStart),
+                             callbackEvents,
+@@ -1579,77 +1610,142 @@ namespace ps2_stubs
+             return true;
+         }
+ 
+-        void dispatchGuestStreamCallback(uint8_t *rdram,
+-                                         R5900Context *callerCtx,
+-                                         PS2Runtime *runtime,
+-                                         const MpegStreamCallbackEvent &event,
+-                                         const MpegRegisteredCallback &callback)
++        struct MpegCallbackChain
+         {
+-            if (!rdram || !callerCtx || !runtime || callback.func == 0u || !runtime->hasFunction(callback.func))
+-            {
+-                return;
+-            }
++            std::deque<MpegPendingCallback> pending;
++            R5900Context callerContext{};
++            uint32_t ringBase = 0u;
++            uint32_t ringSize = 0u;
++        };
+ 
+-            const uint32_t cbDataAddr = runtime->guestMalloc(kMpegCallbackDataSize, 16u);
+-            if (cbDataAddr == 0u)
++        std::vector<uint8_t> copyCallbackPayload(const uint8_t *rdram, const MpegCallbackChain &chain, const MpegStreamCallbackEvent &event)
++        {
++            std::vector<uint8_t> payload(event.len);
++            for (uint32_t i = 0u; i < event.len; ++i)
+             {
+-                return;
++                uint32_t addr = event.dataAddr + i;
++                if (chain.ringSize != 0u && event.dataAddr >= chain.ringBase && addr >= chain.ringBase + chain.ringSize)
++                {
++                    addr -= chain.ringSize;
++                }
++                const uint8_t *src = getConstMemPtr(rdram, addr);
++                payload[i] = src ? *src : 0u;
+             }
+-            if (!writeMpegCallbackData(rdram, cbDataAddr, event))
++            return payload;
++        }
++
++        // Runs the callbacks one by one, before the caller goes on. Like the console's library it stops when one returns
++        // 0 (its buffer is full); the rest wait for the next demux call. Pictures are decoded here, so theirs never wait.
++        void dispatchNextStreamCallback(uint8_t *rdram, PS2Runtime *runtime, std::shared_ptr<MpegCallbackChain> chain)
++        {
++            while (!chain->pending.empty())
+             {
+-                runtime->guestFree(cbDataAddr);
+-                return;
+-            }
++                const MpegPendingCallback &next = chain->pending.front();
++                if (next.callback.func == 0u || !runtime->hasFunction(next.callback.func))
++                {
++                    chain->pending.pop_front();
++                    continue;
++                }
+ 
+-            R5900Context callbackCtx = *callerCtx;
+-            SET_GPR_U32(&callbackCtx, 4, event.mpegAddr);
+-            SET_GPR_U32(&callbackCtx, 5, cbDataAddr);
+-            SET_GPR_U32(&callbackCtx, 6, callback.data);
+-            SET_GPR_U32(&callbackCtx, 7, 0u);
+-            SET_GPR_U32(&callbackCtx, 29, 0u);
+-            SET_GPR_U32(&callbackCtx, 31, 0u);
+-            callbackCtx.pc = callback.func;
++                MpegStreamCallbackEvent event = next.event;
++                const uint32_t blockAddr = runtime->runtimeMalloc(kMpegCallbackDataSize + static_cast<uint32_t>(next.payload.size()), 16u);
++                if (blockAddr != 0u && !next.payload.empty())
++                {
++                    event.dataAddr = blockAddr + kMpegCallbackDataSize;
++                    std::memcpy(getMemPtr(rdram, event.dataAddr), next.payload.data(), next.payload.size());
++                }
++                if (!writeMpegCallbackData(rdram, blockAddr, event))
++                {
++                    static std::once_flag s_reported;
++                    std::call_once(s_reported, []
++                                   { std::cerr << "[MPEG] no guest memory for a stream callback; film data is lost" << std::endl; });
++                    chain->pending.pop_front();
++                    continue;
++                }
+ 
+-            GuestInvocation invocation{};
+-            invocation.kind = GuestInvocationKind::RpcCallback;
+-            invocation.context = callbackCtx;
+-            invocation.onComplete = [runtime, cbDataAddr](const R5900Context &, R5900Context &)
+-            {
+-                runtime->guestFree(cbDataAddr);
+-            };
+-            runtime->eeScheduler().queueInvocation(std::move(invocation));
++                GuestInvocation invocation{};
++                invocation.kind = GuestInvocationKind::RpcCallback;
++                invocation.context = chain->callerContext;
++                SET_GPR_U32(&invocation.context, 4, event.mpegAddr);
++                SET_GPR_U32(&invocation.context, 5, blockAddr);
++                SET_GPR_U32(&invocation.context, 6, next.callback.data);
++                SET_GPR_U32(&invocation.context, 7, 0u);
++                SET_GPR_U32(&invocation.context, 29, 0u);
++                SET_GPR_U32(&invocation.context, 31, 0u);
++                invocation.context.pc = next.callback.func;
++                invocation.onComplete = [rdram, runtime, chain, blockAddr](const R5900Context &completed, R5900Context &)
++                {
++                    runtime->guestFree(blockAddr);
++                    const MpegPendingCallback &done = chain->pending.front();
++                    if (getRegU32(&completed, 2) != 0u || done.event.streamType == kMpegStrM2V)
++                    {
++                        chain->pending.pop_front();
++                        dispatchNextStreamCallback(rdram, runtime, chain);
++                        return;
++                    }
++
++                    std::lock_guard<std::mutex> lock(g_mpeg_stub_mutex);
++                    MpegPlaybackState &playback = getPlaybackState(done.event.mpegAddr);
++                    for (MpegPendingCallback &waiting : chain->pending)
++                    {
++                        if (waiting.event.streamType == kMpegStrM2V)
++                        {
++                            continue;
++                        }
++                        if (waiting.payload.empty())
++                        {
++                            waiting.payload = copyCallbackPayload(rdram, *chain, waiting.event);
++                        }
++                        playback.refusedCallbacks.push_back(std::move(waiting));
++                    }
++                    chain->pending.clear();
++                };
++                runtime->eeScheduler().queueInvocation(std::move(invocation));
++                return;
++            }
+         }
+ 
+         void dispatchStreamCallbacks(uint8_t *rdram,
+                                      R5900Context *ctx,
+                                      PS2Runtime *runtime,
+-                                     const std::vector<MpegStreamCallbackEvent> &events)
++                                     const std::vector<MpegStreamCallbackEvent> &events,
++                                     uint32_t ringBase = 0u,
++                                     uint32_t ringSize = 0u)
+         {
+-            if (events.empty())
++            if (!rdram || !ctx || !runtime || events.empty())
+             {
+                 return;
+             }
+ 
++            auto chain = std::make_shared<MpegCallbackChain>();
++            chain->callerContext = *ctx;
++            chain->ringBase = ringBase;
++            chain->ringSize = ringSize;
+             for (const MpegStreamCallbackEvent &event : events)
+             {
+                 for (const MpegRegisteredCallback &callback : event.callbacks)
+                 {
+-                    dispatchGuestStreamCallback(rdram, ctx, runtime, event, callback);
++                    chain->pending.push_back({event, callback, {}});
+                 }
+             }
++            dispatchNextStreamCallback(rdram, runtime, std::move(chain));
+         }
+ 
+-        void dispatchStreamCallbacksUnlocked(uint8_t *rdram,
+-                                             R5900Context *ctx,
+-                                             PS2Runtime *runtime,
+-                                             const std::vector<MpegStreamCallbackEvent> &events)
++        // True when an earlier packet still has to be delivered; the caller must then consume nothing new.
++        bool retryRefusedCallbacks(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint32_t mpegAddr)
+         {
+-            if (events.empty())
++            auto chain = std::make_shared<MpegCallbackChain>();
+             {
+-                return;
++                std::lock_guard<std::mutex> lock(g_mpeg_stub_mutex);
++                chain->pending.swap(getPlaybackState(mpegAddr).refusedCallbacks);
+             }
+-
+-            dispatchStreamCallbacks(rdram, ctx, runtime, events);
++            if (chain->pending.empty())
++            {
++                return false;
++            }
++            chain->callerContext = *ctx;
++            dispatchNextStreamCallback(rdram, runtime, std::move(chain));
++            return true;
+         }
+ 
+         void writeBlankMpegFrame(uint8_t *rdram, uint32_t destAddr, uint32_t width, uint32_t height)
+@@ -1766,6 +1862,7 @@ namespace ps2_stubs
+     {
+         std::lock_guard<std::mutex> lock(g_mpeg_stub_mutex);
+         resetMpegStubStateUnlocked();
++        g_mpeg_stub_state.workBlockByMpeg.clear();
+     }
+ 
+     void enqueueMpegDecodedFrameForTesting(uint32_t mpegAddr)
+@@ -1898,7 +1995,7 @@ namespace ps2_stubs
+                 feedElementaryStream(playback, src, chunk);
+                 copied += chunk;
+             }
+-            wakePictureWaiter = playback.decodedFrames.size() != framesBefore || playback.streamEnded || playback.decoderFailed;
++            wakePictureWaiter = playback.decodedFrames.size() != framesBefore || playback.streamEnded || playback.sawSequenceEnd || playback.decoderFailed;
+         }
+ 
+         if (wakePictureWaiter)
+@@ -2014,7 +2111,16 @@ namespace ps2_stubs
+         mpegGuestWrite32(rdram, puVar4 + 0x8, a1_init);
+         mpegGuestWrite32(rdram, puVar4 + 0xC, a1_init);
+ 
+-        const uint32_t allocResult = runtime ? runtime->guestMalloc(0x600, 8u) : (uVar3 + 0x200u);
++        uint32_t allocResult = 0u;
++        {
++            std::lock_guard<std::mutex> lock(g_mpeg_stub_mutex);
++            uint32_t &workBlock = g_mpeg_stub_state.workBlockByMpeg[param_1];
++            if (workBlock == 0u)
++            {
++                workBlock = runtime ? runtime->runtimeMalloc(0x600, 8u) : (uVar3 + 0x200u);
++            }
++            allocResult = workBlock;
++        }
+         mpegGuestWrite32(rdram, uVar3 + 0x44, allocResult);
+ 
+         // param_1[0..2] = 0; param_1[4..0xe] = 0xffffffff/0 as per decompilation
+@@ -2046,14 +2152,6 @@ namespace ps2_stubs
+         mpegGuestWrite32(rdram, uVar3 + 0x94, 0xFFFFFFFFu);
+         mpegGuestWrite32(rdram, uVar3 + 0x98, 0xFFFFFFFFu);
+ 
+-        mpegGuestWrite32(rdram, 0x1717BCu, param_1);
+-
+-        static const uint32_t s_refValues[] = {
+-            0x171A50u, 0x171C58u, 0x171CC0u, 0x171D28u, 0x171D90u,
+-            0x171AB8u, 0x171B20u, 0x171B88u, 0x171BF0u};
+-        for (unsigned i = 0; i < 9u; ++i)
+-            mpegGuestWrite32(rdram, 0x171800u + i * 4u, s_refValues[i]);
+-
+         uint32_t setDynamicRet = a1_init;
+         if (uint8_t *p = getMemPtr(rdram, puVar4 + 8))
+             setDynamicRet = *reinterpret_cast<uint32_t *>(p);
+@@ -2064,13 +2162,18 @@ namespace ps2_stubs
+ 
+     void sceMpegDelete(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+     {
+-        (void)rdram;
+-
+         const uint32_t mpegAddr = getRegU32(ctx, 4);
++        (void)rdram;
+         {
+             std::lock_guard<std::mutex> lock(g_mpeg_stub_mutex);
+             g_mpeg_stub_state.callbacksByMpeg.erase(mpegAddr);
+             g_mpeg_stub_state.playbackByMpeg.erase(mpegAddr);
++            const auto workBlock = g_mpeg_stub_state.workBlockByMpeg.find(mpegAddr);
++            if (workBlock != g_mpeg_stub_state.workBlockByMpeg.end())
++            {
++                runtime->guestFree(workBlock->second);
++                g_mpeg_stub_state.workBlockByMpeg.erase(workBlock);
++            }
+         }
+         runtime->eeScheduler().completeExternalWait(kMpegPictureWaitType, mpegAddr, KE_WAIT_DELETE);
+         setReturnU32(ctx, 0u);
+@@ -2082,6 +2185,12 @@ namespace ps2_stubs
+         const uint32_t dataAddr = getRegU32(ctx, 5);
+         const uint32_t byteCount = getRegU32(ctx, 6);
+ 
++        if (retryRefusedCallbacks(rdram, ctx, runtime, mpegAddr))
++        {
++            setReturnS32(ctx, 0);
++            return;
++        }
++
+         std::vector<MpegStreamCallbackEvent> callbackEvents;
+         std::vector<uint32_t> completedMpegIds;
+         size_t consumed = 0u;
+@@ -2089,6 +2198,7 @@ namespace ps2_stubs
+         size_t decodedCount = 0u;
+         uint32_t traceIdx = 0u;
+         bool eofChanged = false;
++        bool sequenceEnded = false;
+         bool backpressured = false;
+         {
+             std::lock_guard<std::mutex> lock(g_mpeg_stub_mutex);
+@@ -2101,6 +2211,7 @@ namespace ps2_stubs
+                 recordCdStreamBytesDemuxedUnlocked(consumed, completedMpegIds, eofChanged);
+             }
+             decodedCount = playback.decodedFrames.size();
++            sequenceEnded = playback.sawSequenceEnd;
+             traceIdx = g_mpeg_stub_state.demuxPssTraceCount++;
+         }
+ 
+@@ -2116,7 +2227,7 @@ namespace ps2_stubs
+             return;
+         }
+         const bool currentStreamCompleted = std::find(completedMpegIds.begin(), completedMpegIds.end(), mpegAddr) != completedMpegIds.end();
+-        if (decodedCount != decodedBefore || eofChanged || currentStreamCompleted)
++        if (decodedCount != decodedBefore || eofChanged || sequenceEnded || currentStreamCompleted)
+         {
+             runtime->eeScheduler().completeExternalWait(kMpegPictureWaitType, mpegAddr, KE_OK);
+         }
+@@ -2141,7 +2252,7 @@ namespace ps2_stubs
+             });
+         }
+ 
+-        dispatchStreamCallbacksUnlocked(rdram, ctx, runtime, callbackEvents);
++        dispatchStreamCallbacks(rdram, ctx, runtime, callbackEvents);
+         setReturnS32(ctx, static_cast<int32_t>(consumed));
+     }
+ 
+@@ -2165,6 +2276,12 @@ namespace ps2_stubs
+         const uint32_t ringBaseAddr = getRegU32(ctx, 7);
+         const uint32_t ringSize = readAbiArg4(rdram, ctx);
+ 
++        if (retryRefusedCallbacks(rdram, ctx, runtime, mpegAddr))
++        {
++            setReturnS32(ctx, 0);
++            return;
++        }
++
+         std::vector<MpegStreamCallbackEvent> callbackEvents;
+         std::vector<uint32_t> completedMpegIds;
+         size_t consumed = 0u;
+@@ -2172,6 +2289,7 @@ namespace ps2_stubs
+         size_t decodedCount = 0u;
+         uint32_t traceIdx = 0u;
+         bool eofChanged = false;
++        bool sequenceEnded = false;
+         bool backpressured = false;
+         {
+             std::lock_guard<std::mutex> lock(g_mpeg_stub_mutex);
+@@ -2192,6 +2310,7 @@ namespace ps2_stubs
+                 recordCdStreamBytesDemuxedUnlocked(consumed, completedMpegIds, eofChanged);
+             }
+             decodedCount = playback.decodedFrames.size();
++            sequenceEnded = playback.sawSequenceEnd;
+             traceIdx = g_mpeg_stub_state.demuxRingTraceCount++;
+         }
+ 
+@@ -2209,7 +2328,7 @@ namespace ps2_stubs
+             return;
+         }
+         const bool currentStreamCompleted = std::find(completedMpegIds.begin(), completedMpegIds.end(), mpegAddr) != completedMpegIds.end();
+-        if (decodedCount != decodedBefore || eofChanged || currentStreamCompleted)
++        if (decodedCount != decodedBefore || eofChanged || sequenceEnded || currentStreamCompleted)
+         {
+             runtime->eeScheduler().completeExternalWait(kMpegPictureWaitType, mpegAddr, KE_OK);
+         }
+@@ -2235,7 +2354,7 @@ namespace ps2_stubs
+             });
+         }
+ 
+-        dispatchStreamCallbacksUnlocked(rdram, ctx, runtime, callbackEvents);
++        dispatchStreamCallbacks(rdram, ctx, runtime, callbackEvents, ringBaseAddr, ringSize);
+         setReturnS32(ctx, static_cast<int32_t>(consumed));
+     }
+ 
+@@ -2295,6 +2414,7 @@ namespace ps2_stubs
+             if (playback.decodedFrames.empty() &&
+                 !g_mpeg_stub_state.currentCdStreamEofSeen &&
+                 !playback.streamEnded &&
++                !playback.sawSequenceEnd &&
+                 !playback.decoderFailed)
+             {
+                 if (g_mpeg_stub_state.getPictureWaitTraceCount < 32u)
+@@ -2369,6 +2489,10 @@ namespace ps2_stubs
+                 playback.nextPictureTickQ32 = presentationTargetQ32 + frameIntervalQ32;
+                 playback.presentationEndTickQ32 = playback.nextPictureTickQ32;
+                 haveFrame = true;
++                if (playback.decodedFrames.empty())
++                {
++                    playback.lastFrame = frame;
++                }
+                 if (g_mpeg_stub_state.pictureTraceCount < 32u)
+                 {
+                     PS2_IF_AGRESSIVE_LOGS({
+@@ -2386,6 +2510,11 @@ namespace ps2_stubs
+                 width = playback.width;
+                 height = playback.height;
+                 frameCount = playback.picturesServed;
++                if (frameCount != 0u && playback.lastFrame.width > 0)
++                {
++                    frame = playback.lastFrame;
++                    haveFrame = true;
++                }
+             }
+         }
+ 
+@@ -2455,14 +2584,13 @@ namespace ps2_stubs
+         std::lock_guard<std::mutex> lock(g_mpeg_stub_mutex);
+         g_mpeg_stub_state.initialized = true;
+         MpegPlaybackState &playback = getPlaybackState(mpegAddr);
+-        // Only the producer/demux EOF is authoritative. A sequence_end_code can
+-        // be observed while more PSS data is still buffered, and a decoder
+-        // failure before producer EOF may still recover on a later sequence.
++        // Like the console's library, a film ends once every picture before its sequence_end_code was taken: players
++        // may never read the disc to the end. A decoder failure before producer EOF may still recover on a later sequence.
+         const bool producerEnded =
+             g_mpeg_stub_state.currentCdStreamEofSeen &&
+             playback.cdStreamGeneration == g_mpeg_stub_state.cdStreamGeneration;
+-        const bool ended = producerEnded &&
+-                           (playback.streamEnded || (playback.decoderFailed && playback.sawInput));
++        const bool ended = playback.sawSequenceEnd ||
++                           (producerEnded && (playback.streamEnded || (playback.decoderFailed && playback.sawInput)));
+         const uint64_t presentationEnd = playback.presentationEndTickQ32;
+         const uint64_t currentTickQ32 = runtime != nullptr
+                                             ? (runtime->eeScheduler().currentVSyncTick() << 32u)
+@@ -2532,7 +2660,6 @@ namespace ps2_stubs
+         mpegGuestWrite32(rdram, param_1 + 0x08, 0u);
+         mpegGuestWrite32(rdram, inner + 0x80, 0xFFFFFFFFu);
+         mpegGuestWrite32(rdram, inner + 0xAC, 0u);
+-        mpegGuestWrite32(rdram, 0x171904u, 0u);
+     }
+ 
+     void sceMpegResetDefaultPtsGap(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+diff --git a/ps2xRuntime/src/lib/Kernel/Stubs/Pad.cpp b/ps2xRuntime/src/lib/Kernel/Stubs/Pad.cpp
+index b9551a3..0bd31cd 100644
+--- a/ps2xRuntime/src/lib/Kernel/Stubs/Pad.cpp
++++ b/ps2xRuntime/src/lib/Kernel/Stubs/Pad.cpp
+@@ -7,6 +7,7 @@ namespace ps2_stubs
+     {
+         constexpr uint8_t kPadModeDigital = 0x41;
+         constexpr uint8_t kPadModeDualShock = 0x73;
++        constexpr uint8_t kPadModePressure = 0x79;
+         constexpr uint8_t kPadAnalogCenter = 0x80;
+         constexpr int32_t kPadTypeDigital = 4;
+         constexpr int32_t kPadTypeDualShock = 7;
+@@ -263,7 +264,9 @@ namespace ps2_stubs
+         void fillPadStatus(uint8_t *data, const PadInputState &state, const PadPortState &portState)
+         {
+             std::memset(data, 0, 32);
+-            data[1] = portState.analogMode ? kPadModeDualShock : kPadModeDigital;
++            // The low nibble is the length of the reply in halfwords, so pressures turn 0x73 into 0x79. A game
++            // that asked for them and still sees 0x73 takes the controller for a new one, over and over.
++            data[1] = !portState.analogMode ? kPadModeDigital : portState.pressureEnabled ? kPadModePressure : kPadModeDualShock;
+             data[2] = static_cast<uint8_t>(state.buttons & 0xFFu);
+             data[3] = static_cast<uint8_t>((state.buttons >> 8) & 0xFFu);
+             data[4] = state.rx;
+diff --git a/ps2xRuntime/src/lib/Kernel/Stubs/SIF.cpp b/ps2xRuntime/src/lib/Kernel/Stubs/SIF.cpp
+index 21b7659..36783b8 100644
+--- a/ps2xRuntime/src/lib/Kernel/Stubs/SIF.cpp
++++ b/ps2xRuntime/src/lib/Kernel/Stubs/SIF.cpp
+@@ -247,7 +247,7 @@ namespace ps2_stubs
+         if (!runtime->hasFunction(registered.function))
+             return false;
+ 
+-        const uint32_t packetAddress = runtime->guestMalloc(static_cast<uint32_t>(packetSize), 16u);
++        const uint32_t packetAddress = runtime->runtimeMalloc(static_cast<uint32_t>(packetSize), 16u);
+         if (packetAddress == 0u)
+             return false;
+ 

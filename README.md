@@ -2,7 +2,7 @@
 
 Launcher iPhone dan iPad untuk menjalankan game PS2 milik Anda sebagai kode ARM64 hasil rekompilasi statis. Target pertama adalah versi PAL *Naruto Shippuden: Ultimate Ninja 5* (serial yang tercatat: SLES-55605).
 
-**Status: game belum bisa dimainkan.** Launcher, importer disc, memory card, dan jalur rekompilasi sudah ada. Kode game harus dirakit dari disc Anda sendiri, dan setelah itu hampir pasti masih perlu perbaikan khusus untuk game ini. Rinciannya ada di [docs/AUDIT.md](docs/AUDIT.md).
+**Status: game berjalan di PC, belum diuji di iPhone atau iPad.** Hasil rekompilasi sudah melewati menu, adegan pembuka mode cerita, dan beberapa pertarungan penuh di Linux. Kode game harus dirakit dari disc Anda sendiri. Kecepatan dan kestabilan di perangkat belum diketahui. Rinciannya ada di [docs/AUDIT.md](docs/AUDIT.md).
 
 ## Cara kerjanya
 

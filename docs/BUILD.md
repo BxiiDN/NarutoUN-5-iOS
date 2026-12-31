@@ -30,9 +30,13 @@ python3 tools/recomp.py --iso /path/ke/disc.iso --title "Judul di launcher"
 tools/build_ios.sh
 ```
 
+### Overlay
+
+Sebagian kode game ini tidak ada di program boot, melainkan di file overlay (`BTL.BIN`, `ADV.BIN`, `ETC.BIN`) yang dimuat bergantian ke alamat yang sama. Dengan `--iso`, `recomp.py` mencari dan merekompilasinya sendiri; `--prepare-private` ikut menyalinnya ke `private/overlays/`. Kalau memakai `--elf`, tambahkan `--overlay FILE` untuk tiap overlay.
+
 ### Peta fungsi dari Ghidra
 
-Tanpa peta, batas fungsi ditebak otomatis. Itu cukup untuk percobaan pertama, tetapi game ritel biasanya butuh peta yang lebih akurat. Jalankan `third_party/PS2Recomp/ps2xRecomp/tools/ghidra/ExportPS2Functions.java` di Ghidra, lalu tambahkan `--toml game.toml --csv game.csv` ke perintah di atas.
+Tanpa peta, batas fungsi dihitung otomatis oleh `tools/codemap.py`. Untuk SLES-55605 itu cukup untuk menu, video, dan pertarungan. Kalau game lain butuh peta yang lebih akurat, jalankan `third_party/PS2Recomp/ps2xRecomp/tools/ghidra/ExportPS2Functions.java` di Ghidra, lalu tambahkan `--toml game.toml --csv game.csv` ke perintah di atas.
 
 ## 3. Pasang dengan SideStore
 
@@ -41,6 +45,8 @@ Tanpa peta, batas fungsi ditebak otomatis. Itu cukup untuk percobaan pertama, te
 3. Buka NarutoUN5, tekan **Pilih ISO**, dan pilih ISO yang sama dengan yang dipakai saat merakit. Sediakan ruang sebesar ISO ditambah 500 MB. ISO asli boleh dihapus setelah impor selesai.
 
 Dengan Apple ID gratis, tanda tangan berlaku 7 hari dan harus disegarkan di SideStore.
+
+ISO yang diimpor dengan versi lama harus diimpor ulang satu kali: importer sekarang juga menyimpan letak file di disc (`.port-layout`), yang dibutuhkan game ini untuk membaca datanya.
 
 ## 4. Kalau game berhenti
 
@@ -51,6 +57,29 @@ Dengan Apple ID gratis, tanda tangan berlaku 7 hari dan harus disegarkan di Side
 | `No exact recompiled function` | Ada awal fungsi yang terlewat. Tambahkan ke `entry_points` di TOML, atau pakai peta Ghidra. |
 | `Unimplemented PS2 stub called` | Fungsi SDK PS2 yang belum dibuat di runtime. |
 | `[Syscall TODO]` | Panggilan sistem yang belum dibuat. |
+
+### Menjalankan game di PC
+
+`port_play` menjalankan game yang sudah direkompilasi tanpa jendela dan menyimpan satu gambar tiap detik game. Ini cara tercepat untuk mencari masalah tanpa iPhone. Contoh di Linux:
+
+```bash
+tools/fetch_upstream.sh
+python3 tools/recomp.py --iso disc.iso
+cmake -S Engine -B build/game -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DPORT_BUILD_TESTS=ON
+cmake --build build/game --target port_play
+build/game/port_play extract disc.iso build/disc
+build/game/port_play run build/disc disc.iso build/out 60 4:cross 20:start 24:start
+```
+
+Angka di depan tombol adalah detik menurut waktu game. Gambar, video, dan salinan memori yang dihasilkan adalah data game, jadi jangan dibagikan.
+
+| Variabel | Guna |
+| --- | --- |
+| `PORT_THREADS=5` | Mencatat keadaan semua thread game tiap 5 detik |
+| `PORT_RAM=FILE` | Dipakai bersama `PORT_THREADS`: ikut menyimpan isi memori game ke file |
+| `PS2X_GS_THREADS=1` | Menggambar dengan jalur sederhana satu utas, sebagai pembanding kalau gambar salah |
+| `PS2X_VU1_ASYNC=0`, `PS2X_GS_ASYNC=0` | Mematikan utas VU1, atau semua utas grafis |
+| `PS2X_GS_STATS=1` | Mencatat waktu dan beban rasterizer |
 
 Perbaikan khusus game ditulis sebagai file `.cpp` di `Engine/overrides/` memakai `PS2_REGISTER_GAME_OVERRIDE`.
 

@@ -48,6 +48,9 @@ jobs:
             mkdir -p work/input
             cp private/boot.elf "work/input/$name"
             args=(--elf "work/input/$name")
+            for overlay in private/overlays/*; do
+              if [ -f "$overlay" ]; then args+=(--overlay "$overlay"); fi
+            done
             if [ -f private/title.txt ]; then args+=(--title "$(tr -d '\r\n' < private/title.txt)"); fi
             if [ -f private/game.toml ]; then args+=(--toml private/game.toml); fi
             if [ -f private/game.csv ]; then args+=(--csv private/game.csv); fi

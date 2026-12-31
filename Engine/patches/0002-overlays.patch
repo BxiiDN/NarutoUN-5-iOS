@@ -1,0 +1,85 @@
+diff --git a/ps2xRuntime/include/runtime/ps2_memory.h b/ps2xRuntime/include/runtime/ps2_memory.h
+index 09f3d9c..8697304 100644
+--- a/ps2xRuntime/include/runtime/ps2_memory.h
++++ b/ps2xRuntime/include/runtime/ps2_memory.h
+@@ -285,6 +285,7 @@ public:
+ 
+     // Memory access methods
+     uint8_t *getRDRAM() { return m_rdram; }
++    const uint8_t *getRDRAM() const { return m_rdram; }
+     uint8_t *getScratchpad() { return m_scratchpad; }
+     Ps2Ipu &ipu() { return m_ipu; }
+     uint8_t *getIOPRAM() { return iop_ram; }
+diff --git a/ps2xRuntime/src/lib/ps2_runtime.cpp b/ps2xRuntime/src/lib/ps2_runtime.cpp
+index e60e0ba..444357f 100644
+--- a/ps2xRuntime/src/lib/ps2_runtime.cpp
++++ b/ps2xRuntime/src/lib/ps2_runtime.cpp
+@@ -1,4 +1,5 @@
+ #include "ps2_runtime.h"
++#include "port_overlays.h"
+ #include "ps2_log.h"
+ #include "ps2_stubs.h"
+ #include "ps2_syscalls.h"
+@@ -1170,12 +1171,23 @@ namespace
+         slot = offset >> 2;
+         return slot < g_ps2RecompiledFunctionTableSlotCount;
+     }
++
++    // Overlays share addresses, so the one loaded right now decides; everything else is the boot program.
++    PS2Runtime::RecompiledFunction *functionSlot(const uint8_t *rdram, uint32_t address)
++    {
++        if (PS2Runtime::RecompiledFunction *overlay = port_overlays::slot(rdram, address))
++        {
++            return overlay;
++        }
++        uint32_t slot = 0u;
++        return generatedFunctionTableSlot(address, slot) ? &g_ps2RecompiledFunctionTable[slot] : nullptr;
++    }
+ }
+ 
+ bool PS2Runtime::replaceFunction(uint32_t address, RecompiledFunction func)
+ {
+-    uint32_t slot = 0u;
+-    if (!generatedFunctionTableSlot(address, slot))
++    RecompiledFunction *slot = functionSlot(m_memory.getRDRAM(), address);
++    if (slot == nullptr)
+     {
+         std::cerr << "[function-table] cannot replace guest PC 0x" << std::hex << address
+                   << ": outside generated dense table [0x" << g_ps2RecompiledFunctionTableBase
+@@ -1184,7 +1196,7 @@ bool PS2Runtime::replaceFunction(uint32_t address, RecompiledFunction func)
+         return false;
+     }
+ 
+-    g_ps2RecompiledFunctionTable[slot] = func;
++    *slot = func;
+     return true;
+ }
+ 
+@@ -1195,8 +1207,8 @@ bool PS2Runtime::registerFunction(uint32_t address, RecompiledFunction func)
+ 
+ bool PS2Runtime::hasFunction(uint32_t address) const
+ {
+-    uint32_t slot = 0u;
+-    return generatedFunctionTableSlot(address, slot) && g_ps2RecompiledFunctionTable[slot] != nullptr;
++    const RecompiledFunction *slot = functionSlot(m_memory.getRDRAM(), address);
++    return slot != nullptr && *slot != nullptr;
+ }
+ 
+ const char *describeGuestBranchKind(PS2Runtime::GuestBranchKind kind)
+@@ -1222,14 +1234,9 @@ PS2Runtime::RecompiledFunction PS2Runtime::lookupFunction(uint32_t address)
+ {
+     pushDispatchPc(address);
+ 
+-    uint32_t slot = 0u;
+-    if (generatedFunctionTableSlot(address, slot))
++    if (const RecompiledFunction *slot = functionSlot(m_memory.getRDRAM(), address); slot != nullptr && *slot != nullptr)
+     {
+-        RecompiledFunction fn = g_ps2RecompiledFunctionTable[slot];
+-        if (fn != nullptr)
+-        {
+-            return fn;
+-        }
++        return *slot;
+     }
+ 
+     std::cerr << "Error: No exact recompiled function for guest PC 0x" << std::hex << address
