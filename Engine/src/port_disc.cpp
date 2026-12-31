@@ -1,5 +1,6 @@
 // ISO 9660 reader for importing the user's own disc image. Reads 2048-byte images and raw
 // 2352-byte dumps, never writes to the source and refuses names that could leave the target folder.
+#include "port_disc_layout.h"
 #include "port_engine.h"
 #include "sha256.h"
 
@@ -279,6 +280,12 @@ bool port_disc_extract(const char *path, const char *destination, port_progress_
             if (std::fclose(out.release()) != 0)
                 throw std::runtime_error("Penyimpanan penuh atau gagal menulis.");
         }
+        std::ofstream layout(root / port_disc_layout::kFileName);
+        for (const Entry &entry : files)
+            layout << entry.lba << ' ' << entry.size << ' ' << entry.path << '\n';
+        layout.close();
+        if (!layout)
+            throw std::runtime_error("Penyimpanan penuh atau gagal menulis.");
         return true;
     }
     catch (const std::exception &e)

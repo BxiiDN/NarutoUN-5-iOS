@@ -3,13 +3,13 @@
 /Engine/generated/
 /work/
 *.iso
-*.bin
 *.img
 *.mdf
 *.chd
 *.cso
 *.elf
 *.irx
+*.[Bb][Ii][Nn]
 *.ps2
 *.psu
 *.pss

@@ -6,6 +6,8 @@ the same recompiler and runtime a real title uses.
 """
 import concurrent.futures
 import importlib.util
+import os
+import re
 import shutil
 import struct
 import subprocess
@@ -103,10 +105,53 @@ def prepare_discs(work, elf):
     assert recomp.boot_program(work / "disc.iso") == ("TEST_000.01", files["TEST_000.01"])
 
 
+def check_codemap():
+    """Code ranges of programs without a section table, on synthetic images."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import codemap
+
+    def words(*values):
+        return struct.pack(f"<{len(values)}I", *values)
+
+    function = (0x27BDFFF0, 0x24020001, 0x03E00008, 0x27BD0010)     # addiu sp; li v0,1; jr ra; addiu sp
+    junk = (0xFFFFFFFF, 0x4F694376, 0x74202073, 0xFFFFFFFF)
+    base, text = 0x100000, words(0, 0) + words(*function) * 4 + words(0, 0)
+    data = base + len(text)
+    first = data + 16 + 32
+    constructors = first + 3 * 16
+    program = text + words(*junk) + words(base + 8 + 16, base + 12, 0x1234, 0, 0, 0, 0, 0)
+    program += words(*function) * 3 + words(first, first + 16, first + 32, 0) + words(*junk)
+    image = codemap.Image(base, program)
+    ranges = codemap.program_ranges(image, base + 8)
+    assert ranges == [(base + 8, base + 72), (first, constructors)], [tuple(map(hex, r)) for r in ranges]
+    assert codemap.function_pointers(image, ranges) == [base + 24, first, first + 16, first + 32]
+
+    assert codemap.function_pointers(image, ranges, {base + 40, base + 44, base + 32}, {base + 48}) == [base + 24, base + 40, base + 48, first, first + 16, first + 32]
+
+    body = words(*function) * 2
+    header = words(0x336F574D, 7, 0x200000, len(body), 32, 0, 0x200000 + 64 + len(body) + 16, 0x200000 + 64 + len(body) + 20).ljust(64, b"\0")
+    overlay = codemap.Image(0x200000, header + body + words(*function) + words(0x200000 + 64 + len(body), 0, 0, 0))
+    assert codemap.overlay_ranges(overlay)[0] == (0x200040, 0x200040 + len(body))
+    assert codemap.overlay_ranges(overlay)[1][0] == 0x200040 + len(body)
+    caller = codemap.Image(0x200000, words(0x0C000000 | base + 40 >> 2, 0, 0x03E00008, 0, base + 24))
+    assert codemap.calls(caller, [(0x200000, 0x200010)]) == {base + 40}
+    assert codemap.pointers(caller, [(0x200000, 0x200010)]) == {base + 24}
+
+    elf = codemap.write_elf(image, ranges, base + 8)
+    count, names = struct.unpack_from("<HH", elf, 48)
+    table = struct.unpack_from("<I", elf, 32)[0]
+    code = [struct.unpack_from("<10I", elf, table + i * 40) for i in range(count)]
+    assert [(s[3], s[3] + s[5]) for s in code if s[2] & 4] == ranges
+    assert all(elf[s[4]:s[4] + s[5]] == program[s[3] - base:s[3] - base + s[5]] for s in code if s[3])
+    print("codemap OK")
+
+
 def main():
+    check_codemap()
     elf = build()
     shutil.rmtree(BUILD / "test-work", ignore_errors=True)
-    names = ["session", "audio", "disc", "card", "sha"]
+    names = ["session", "audio", "overlay", "gif", "film", "disc", "card", "sha", "vu1", "unpack", "raster", "raster-threads"]
+    threads = {"raster": "1", "raster-threads": "6"}    # one thread is the plain scalar path
     works = {name: BUILD / "test-work" / name for name in names}
     for work in works.values():
         work.mkdir(parents=True)
@@ -117,18 +162,26 @@ def main():
         with log.open("wb") as out:
             try:
                 code = subprocess.run([BUILD / "host/port_tests", name, works[name], elf], stdout=out,
-                                      stderr=subprocess.STDOUT, timeout=60).returncode
+                                      stderr=subprocess.STDOUT, timeout=180,
+                                      env={**os.environ, "PS2X_GS_THREADS": threads.get(name, "")}
+                                      if name in threads else None).returncode
             except subprocess.TimeoutExpired:
                 code = "timeout"
         return name, code, log.read_text(errors="replace")
 
     failed = False
+    pictures = {}
     with concurrent.futures.ThreadPoolExecutor() as pool:
         for name, code, log in pool.map(one, names):
             print(f"{'PASS' if code == 0 else 'FAIL'} {name}")
             if code != 0:
                 failed = True
                 print(f"  exit {code}\n" + log[-3000:])
+            if name in threads:
+                pictures[name] = re.findall(r"^vram (\w+)", log, re.M)
+    if not pictures["raster"] or pictures["raster"] != pictures["raster-threads"]:
+        failed = True
+        print(f"FAIL drawing with threads differs from drawing without: {pictures}")
     sys.exit(failed)
 
 

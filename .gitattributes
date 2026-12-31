@@ -1,0 +1,6 @@
+# Git for Windows checks text out with CRLF by default, which breaks bash scripts and the upstream patches.
+* text=auto eol=lf
+# Some upstream files have CRLF lines, and so do the patches that touch them.
+*.patch -text
+*.png binary
+*.jpg binary

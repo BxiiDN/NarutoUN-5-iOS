@@ -50,6 +50,8 @@ port_state port_engine_state(void);
 const char *port_engine_last_error(void);
 uint64_t port_engine_vblank_count(void);
 uint32_t port_engine_vblank_period_us(void);
+// Writes what every guest thread is doing, with a rough call trace, to stderr. For finding hangs.
+void port_engine_log_threads(void);
 
 // Appends stdout and stderr to `path` for the lifetime of the process.
 bool port_engine_redirect_logs(const char *path);

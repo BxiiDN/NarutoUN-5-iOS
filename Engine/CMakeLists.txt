@@ -38,6 +38,7 @@ foreach(option PS2X_ENABLE_FFMPEG PS2X_ENABLE_DEBUG_UI PS2X_ENABLE_AGRESSIVE_LOG
     set(${option} OFF CACHE BOOL "" FORCE)
 endforeach()
 add_subdirectory("${PORT_UPSTREAM}/ps2xIOP" ps2xIOP)
+target_include_directories(ps2_iop PRIVATE include) # port_disc_layout.h
 add_subdirectory("${PORT_UPSTREAM}/ps2xRuntime" ps2xRuntime EXCLUDE_FROM_ALL)
 
 # ---- Engine library: C API, importers, recompiled game code ----------------------------------
@@ -71,4 +72,6 @@ if(PORT_BUILD_TESTS)
     add_executable(port_tests ../tests/engine_tests.cpp)
     target_link_libraries(port_tests PRIVATE port_engine)
     target_include_directories(port_tests PRIVATE host)
+    add_executable(port_play EXCLUDE_FROM_ALL ../tests/play.cpp)
+    target_link_libraries(port_play PRIVATE port_engine)
 endif()

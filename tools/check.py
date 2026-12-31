@@ -5,6 +5,7 @@
   check.py ipa FILE      confirm an IPA is an arm64 iOS app and carries no disc files
 """
 import plistlib
+import re
 import struct
 import subprocess
 import sys
@@ -13,12 +14,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LIMIT = 5 * 1024 * 1024
+# A recompiled function or its declaration, or the table of an overlay.
+RECOMPILED = re.compile(rb"void \w+_0x[0-9a-f]+\(uint8_t|ps2_recompiled_functions\.h|port_overlays::add\(\{|_functions\.h\"")
 
 
 def game_data(name, head, size, disc_sector):
     """Why these bytes look like game data, or None."""
     if head[:4] == b"\x7fELF" and struct.unpack_from("<H", head, 18)[0] == 8:
         return "program MIPS (ELF atau modul IRX)"
+    if head[:4] == b"MWo3":
+        return "overlay program"
     if disc_sector[1:6] == b"CD001":
         return "image disc"
     if head.startswith(b"Sony PS2 Memory Card Format"):
@@ -42,7 +47,7 @@ def check_repo():
             file.seek(16 * 2048)
             sector = file.read(8)
         reason = game_data(path.name, head.ljust(32, b"\0"), path.stat().st_size, sector)
-        if path.suffix == ".cpp" and b"ps2_recompiled_functions.h" in head:
+        if path.suffix in (".cpp", ".h") and RECOMPILED.search(head):
             reason = "kode hasil rekompilasi"
         if reason:
             problems.append(f"{path.relative_to(ROOT)}: {reason}")

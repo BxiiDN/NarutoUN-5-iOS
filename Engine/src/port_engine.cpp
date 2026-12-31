@@ -6,6 +6,8 @@
 
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <exception>
 #include <fcntl.h>
 #include <iostream>
@@ -119,6 +121,47 @@ uint64_t port_engine_vblank_count()
 {
     std::lock_guard lock(g_runtimeMutex);
     return g_runtime ? g_runtime->memory().gs().vsyncTick.load() : 0u;
+}
+
+void port_engine_log_threads()
+{
+    std::lock_guard lock(g_runtimeMutex);
+    if (!g_runtime)
+        return;
+    const uint8_t *ram = g_runtime->memory().getRDRAM();
+    const auto word = [ram](uint32_t address)
+    {
+        uint32_t value = 0;
+        if ((address & 0x1FFFFFFFu) <= PS2_RAM_SIZE - 4u)
+            std::memcpy(&value, ram + (address & 0x1FFFFFFFu), 4);
+        return value;
+    };
+    if (const char *path = std::getenv("PORT_RAM"))
+        if (std::FILE *file = std::fopen(path, "wb"))
+        {
+            std::fwrite(ram, 1, PS2_RAM_SIZE, file);
+            std::fwrite(g_runtime->memory().getScratchpad(), 1, PS2_SCRATCHPAD_SIZE, file);
+            std::fclose(file);
+        }
+    const EeKernelSnapshot snapshot = g_runtime->eeScheduler().snapshot();
+    for (const EeThreadSnapshot &thread : snapshot.threads)
+    {
+        std::fprintf(stderr, "[thread %d%s] pc=%x ra=%x sp=%x gp=%x entry=%x prio=%d status=%d wait=%d id=%d trace", thread.id,
+                     thread.id == snapshot.runningThreadId ? "*" : "", thread.pc, thread.ra, thread.sp, thread.contextGp, thread.entry,
+                     thread.currentPriority, int(thread.status), int(thread.waitReason), thread.waitId);
+        // Saved return addresses: words on the stack that point just past a jal or jalr.
+        for (uint32_t at = thread.sp & ~3u, found = 0; found < 14 && at < thread.sp + 0x1000u; at += 4)
+        {
+            const uint32_t value = word(at), call = word(value - 8u);
+            if (value >= 0x100008u && value < PS2_RAM_SIZE && (value & 3u) == 0u && (call >> 26 == 3u || (call >> 26 == 0u && (call & 0x3Fu) == 9u)))
+                std::fprintf(stderr, " %x", value), ++found;
+        }
+        std::fputc('\n', stderr);
+    }
+    for (const EeSemaphoreSnapshot &semaphore : snapshot.semaphores)
+        if (semaphore.waiters)
+            std::fprintf(stderr, "[sema %d] count=%d waiters=%u\n", semaphore.id, semaphore.count, semaphore.waiters);
+    std::fflush(stderr);
 }
 
 uint32_t port_engine_vblank_period_us() { return port_hooks::vblankPeriodUs(); }
