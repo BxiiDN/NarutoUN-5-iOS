@@ -8,6 +8,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+#pragma GCC visibility push(default) // the rest of the engine is hidden inside its framework
 
 // ---- Build identity -------------------------------------------------------------------------
 
@@ -105,6 +106,7 @@ bool port_card_import(const char *image_path, const char *card_dir, bool replace
 bool port_card_export(const char *card_dir, const char *image_path, uint32_t *exported, char *error,
                       size_t error_size);
 
+#pragma GCC visibility pop
 #ifdef __cplusplus
 }
 #endif

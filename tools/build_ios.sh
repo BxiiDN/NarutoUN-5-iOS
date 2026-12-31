@@ -15,7 +15,7 @@ tools/fetch_upstream.sh
 cmake -S Engine -B build/ios-engine -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=$sdk -DCMAKE_OSX_ARCHITECTURES=arm64 \
     -DCMAKE_OSX_DEPLOYMENT_TARGET=17.0 -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY
-cmake --build build/ios-engine --target port_engine_bundle
+cmake --build build/ios-engine --target port_engine_framework
 
 xcodegen generate --quiet
 xcodebuild -project NarutoUN5.xcodeproj -scheme NarutoUN5 -configuration Release -destination "generic/platform=$platform" \
